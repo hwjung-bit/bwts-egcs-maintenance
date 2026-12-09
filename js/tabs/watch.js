@@ -6,6 +6,7 @@
 // Item state 미조치 → 요청함 → 해소 lives in watch_actions (sql/042).
 import { sb, dbSave } from '../core/supabase.js';
 import { $, esc, toast } from '../core/dom.js';
+import { S } from '../core/state.js';
 import { go } from '../core/router.js';
 import { requireTH } from '../shared/thresholds.js';
 import { gmailDraftMany, preloadGmail } from '../shared/gmailDraft.js';
@@ -73,14 +74,61 @@ function tag(h) {
   }
 }
 
+// 12/09 "현재상태 전부 나오게": a cell without a problem still shows where things stand.
+const MAIL_TAG = /^\[(내 회신|재촉|대기) (\d{2}\/\d{2})~\] ?/;
+const mailTasks = ship => (S.TASKS || []).filter(t => t.status !== '완료' && MAIL_TAG.test(t.next_action || '')
+  && (ship === '공통' ? !t.ship_code : t.ship_code === ship));
+const shipRow = ship => (S.SHIPS || []).find(x => x.code === ship) || {};
+function okText(ship, col) {
+  const v = snap.payload.ships?.[ship] || {}, r = shipRow(ship);
+  switch (col) {
+    case 'BWTS 로그': return v.log ? `${+v.log.period.slice(5)}월 ${v.log.grade}` : (r.bwts_maker ? '—' : '해당없음');
+    case 'ECU': return v.ecu ? `D-${-v.ecu.over}` : '—';
+    case 'BWTS 검교정': {
+      const c = (S.BWTS_CAL || []).find(x => x.ship_code === ship && x.last_date);
+      if (!c) return r.bwts_maker ? '기록 없음' : '해당없음';
+      const d = new Date(c.last_date); d.setMonth(d.getMonth() + (c.interval_months || 12));
+      return `~${ymd(d).slice(2, 7).replace('-', '.')}`;
+    }
+    case 'EGCS 상태': case 'EGCS 검교정': return r.egcs_maker ? '정상' : '해당없음';
+    case '업무': {
+      const n = k => mailTasks(ship).filter(t => MAIL_TAG.exec(t.next_action)[1] === k).length;
+      const open = (S.TASKS || []).filter(t => t.status !== '완료' && t.ship_code === ship).length;
+      return [n('내 회신') && `🔴${n('내 회신')}`, n('재촉') && `🟡${n('재촉')}`, n('대기') && `⚪${n('대기')}`]
+        .filter(Boolean).join(' ') || (open ? `진행 ${open}` : '—');
+    }
+    default: return '정상';
+  }
+}
+// what to do now: problems not yet requested + mail turns (업무 탭 메일 감시)
+const DO = { ECU: 'ECU 소제 요청', 미수신: 'BWTS 로그 독촉', 점검필요: '로그 점검 요청', 데이터불량: '로그 재검토',
+  판독실패: '로그 재검토', 검교정: 'BWTS 검교정 일정 잡기', EGCS검교정: 'EGCS 센서 검교정 일정', EGCS상태: 'EGCS 수리 진행 확인',
+  벙커미수신: '벙커리포트 독촉', BSR미수신: 'BSR 독촉', EGCS로그: 'EGCS 로그 독촉', CII오류: 'CII 오류 수정 요청',
+  BCM: 'BCM 오류 확인', XPERT: 'X-PERT 입력 독촉', 정체: '정체 업무 확인' };
+function todoOf(ship, hs) {
+  const out = [];
+  const need = hs.filter(h => state(h).need), wait = hs.filter(h => !state(h).need);
+  [...new Set(need.map(h => DO[h.kind] || h.kind))].forEach(x => out.push(`<b style="color:#b91c1c">▶ ${esc(x)}</b>`));
+  mailTasks(ship).forEach(t => {
+    const m = MAIL_TAG.exec(t.next_action);
+    if (m[1] === '대기') return;
+    out.push(`<a href="${esc(t.email_link || '#')}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none">${m[1] === '내 회신' ? '🔴' : '🟡'} ${esc(t.next_action.slice(m[0].length).slice(0, 60))}</a>`);
+  });
+  if (wait.length) out.push(`<span class="muted">요청함·회신 대기 ${wait.length}</span>`);
+  return out;
+}
+
 function cellHtml(ship, col, hs, prevKeys) {
-  if (!hs.length) return '<td class="muted" style="text-align:center">·</td>';
+  if (!hs.length) {
+    const t = okText(ship, col);
+    return `<td style="text-align:center;color:${t === '해당없음' || t === '—' ? '#cbd5e1' : '#15803d'}">${esc(t)}</td>`;
+  }
   const sts = hs.map(state);
   const urg = hs.some(h => h.level === '긴급'), over = sts.some(x => x.s === '기한초과');
   const allReq = sts.every(x => x.s === '요청함');
   const isNew = prevKeys && hs.some(h => !prevKeys.has(h.key));
   const bg = over ? '#b91c1c' : urg ? '#fde2e2' : '#fff3d6', fg = over ? '#fff' : urg ? '#b91c1c' : '#92400e';
-  const txt = col === '업무' ? `정체 ${hs.length}` : [...new Set(hs.map(tag))].join(' · ');
+  const txt = col === '업무' ? `정체 ${hs.length} ${okText(ship, '업무')}` : [...new Set(hs.map(tag))].join(' · ');
   const sel = openCell === `${ship}|${col}`;
   return `<td onclick="watchTab.cell('${esc(ship)}','${esc(col)}')" title="${esc(hs.map(h => h.msg).join('\n'))}"
     style="cursor:pointer;background:${bg};color:${fg};font-weight:600;white-space:nowrap;${allReq ? 'outline:2px solid #2563eb;outline-offset:-2px;' : ''}${sel ? 'box-shadow:inset 0 0 0 2px #111;' : ''}">${isNew ? '🆕' : ''}${esc(txt)}</td>`;
@@ -119,27 +167,36 @@ function render() {
   const score = s => by[s].filter(h => h.level === '긴급').length * 100 + by[s].length;
   const ships = Object.keys(by).filter(s => s !== '공통').sort((a, b) => score(b) - score(a) || a.localeCompare(b));
   if (by['공통']) ships.push('공통');
-  const fine = (p.fleet || []).filter(s => !by[s]);
+  // every ship, problems first (fine ships still show their current state)
+  const fine = (p.fleet || []).filter(s => !by[s]).sort();
+  fine.forEach(s => { by[s] = []; });
+  const ci = ships.indexOf('공통');
+  if (ci >= 0) ships.splice(ci, 0, ...fine); else ships.push(...fine);
+  if (!by['공통'] && mailTasks('공통').length) { by['공통'] = []; ships.push('공통'); }
+  let todoN = 0;
   const rows = ships.map(s => {
     const mailable = by[s].some(h => MAIL_KINDS.includes(h.kind));
     const need = by[s].some(h => MAIL_KINDS.includes(h.kind) && state(h).need);
+    const todo = todoOf(s, by[s]);
+    todoN += todo.filter(x => !x.startsWith('<span class="muted"')).length;
     return `<tr><td>${mailable ? `<input type="checkbox" class="wpick" value="${esc(s)}" ${need ? 'checked' : ''}>` : ''}</td>
-      <td><b>${esc(s)}</b></td>${cols.map(c => cellHtml(s, c, by[s].filter(h => colOf(h) === c), prevKeys)).join('')}</tr>`;
+      <td><b>${esc(s)}</b></td>${cols.map(c => cellHtml(s, c, by[s].filter(h => colOf(h) === c), prevKeys)).join('')}
+      <td style="text-align:left;min-width:280px;max-width:420px;white-space:normal;line-height:1.5">${todo.join('<br>') || '<span style="color:#15803d">할 것 없음</span>'}</td></tr>`;
   }).join('');
   const urg = p.hits.filter(h => h.level === '긴급').length;
   root.innerHTML = `
     <div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px">
       <h3 style="margin:0">🛰 관제</h3>
-      <span style="font-size:13px"><b style="color:#b91c1c">긴급 ${urg}</b> · 주의 ${p.hits.length - urg} · 선박 ${ships.length}</span>
+      <span style="font-size:13px"><b style="color:#b91c1c">지금 할 것 ${todoN}</b> · 긴급 ${urg} · 주의 ${p.hits.length - urg}</span>
       <span style="font-size:13px">${changeHtml(p.hits)}</span>
       <span class="muted" style="font-size:12px">기준 ${esc(snap.date)} ${esc((m.at || '').slice(11))} · PMS ${esc((m.pms_at || '없음').slice(0, 10))}</span>
       <button class="add-btn" style="margin-left:auto" onclick="watchTab.mail()">✉ 체크 선박 메일 (선박별 1통)</button>
     </div>
     ${m.note ? `<div class="tab-error" style="margin-bottom:6px"><b>⚠ ${esc(m.note)}</b></div>` : ''}
     <div style="overflow-x:auto"><table class="cal-table" style="font-size:12px">
-      <thead><tr><th></th><th>선박</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+      <thead><tr><th></th><th>선박</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}<th style="text-align:left">지금 할 것</th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="muted" style="font-size:11px;margin-top:4px">빨강 긴급 · 노랑 주의 · 파랑 테두리 요청함 · 진빨강 기한초과 · 🆕 전일 대비 신규 · △ 운용가능 · 칸 클릭 = 상세
-      ${fine.length ? ` · 정상 ${fine.length}척: ${esc(fine.join(' '))}` : ''}</div>
+      · 초록 = 현재 상태(문제 없음) · ECU D-n = 다음 소제까지 · 검교정 ~YY.MM = 만료월 · 🔴 내 회신 · 🟡 재촉(업무 탭 메일 감시) · 줄 누르면 메일</div>
     ${detailHtml()}`;
 }
 
