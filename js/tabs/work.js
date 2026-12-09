@@ -13,7 +13,11 @@ import { shipOptions, normalizeShipCode } from '../shared/ships.js';
 import { requestDriveFolder } from '../shared/drive.js';
 import { WORK_STATUS, WORK_STATUS_COLOR } from '../shared/constants.js';
 
-const F = { system: '', ship: '', status: '', q: '', hideDone: true };
+const F = { system: '', ship: '', status: '', q: '', hideDone: true, mail: false };
+// 메일 감시(PC mail_watch.py)가 next_action 에 '[내 회신 12/08~] 상대 — 할 일' 형식으로 차례를 적는다.
+const MAIL_TAG = /^\[(내 회신|재촉|대기) (\d{2}\/\d{2})~\] ?/;
+const MAIL_ICON = { '내 회신': '🔴', '재촉': '🟡', '대기': '⚪' };
+const mailOf = t => { const m = MAIL_TAG.exec(t.next_action || ''); return m ? { turn: m[1], since: m[2], text: (t.next_action || '').slice(m[0].length) } : null; };
 try { F.hideDone = localStorage.getItem('work.hideDone') !== '0'; } catch (e) { /* ignore */ }
 
 const OPEN_ACTS = {};   // task id → 조치이력 펼침 여부
@@ -49,6 +53,7 @@ function mount(root) {
     <label style="font-size:12px;color:#64748b;display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="wfHideDone"${F.hideDone ? ' checked' : ''}> 완료 숨기기</label>
     <button class="add-btn" id="waOpen" title="업무 한 건 등록">+ 업무 추가</button>
     <button class="add-btn" id="wbOpen" style="background:#059669;border-color:#059669" title="여러 줄을 붙여넣어 한 번에 등록 — 한 줄 = 업무 하나">⏎ 붙여넣기 등록</button>
+    <button class="add-btn" id="wfMail" style="background:#dc2626;border-color:#dc2626" title="메일상 내가 회신할 것·재촉할 것만">📬 오늘 할 것</button>
     <span class="count" id="workCnt"></span>
   </div>
   <div class="wrap" id="workRoot"></div>`;
@@ -57,6 +62,7 @@ function mount(root) {
   const bind = (id, key) => { $(id).onchange = e => { F[key] = e.target.value; render(); }; };
   bind('wfSys', 'system'); bind('wfShip', 'ship'); bind('wfStatus', 'status');
   $('wfSearch').oninput = e => { F.q = e.target.value; render(); };
+  $('wfMail').onclick = () => { F.mail = !F.mail; render(); };
   $('wfHideDone').onchange = e => {
     F.hideDone = e.target.checked;
     try { localStorage.setItem('work.hideDone', F.hideDone ? '1' : '0'); } catch (err) { /* ignore */ }
@@ -96,12 +102,18 @@ function render() {
     if (F.system && t.system !== F.system) return false;
     if (F.ship && t.ship_code !== F.ship) return false;
     if (F.status && t.status !== F.status) return false;
+    if (F.mail) { const m = mailOf(t); if (!m || m.turn === '대기' || t.status === '완료') return false; }
     if (F.hideDone && !F.status && !F.q && t.status === '완료') return false;
     if (F.q && !matchQuery(F.q, t.date, t.ship_code, t.system, t.category, t.title, t.detail,
       t.last_action, t.next_action, t.note, t.source, t.status, t.origin)) return false;
     return true;
   });
   filtered.sort((a, b) => {
+    if (F.mail) {  // 오늘 할 것: 내 회신 먼저, 오래된 것 먼저
+      const ma = mailOf(a), mb = mailOf(b);
+      if (ma.turn !== mb.turn) return ma.turn === '내 회신' ? -1 : 1;
+      return ma.since.localeCompare(mb.since);
+    }
     const ra = STATUS_RANK[a.status] ?? 5, rb = STATUS_RANK[b.status] ?? 5;
     if (ra !== rb) return ra - rb;
     const da = a.due_date || '9999', db = b.due_date || '9999';
@@ -118,6 +130,8 @@ function render() {
   };
   $('workStats').innerHTML = card('전체', st.total, '', '') +
     WORK_STATUS.map(s => card(s, st[s] || 0, WORK_STATUS_COLOR[s], s)).join('');
+  const todoN = TASKS.filter(t => t.status !== '완료' && (mailOf(t) || {}).turn && mailOf(t).turn !== '대기').length;
+  $('wfMail').textContent = (F.mail ? '✕ ' : '📬 ') + '오늘 할 것 ' + todoN;
   const hidden = F.hideDone && !F.status && !F.q ? TASKS.filter(t => t.status === '완료').length : 0;
   $('workCnt').textContent = filtered.length + ' / ' + TASKS.length + '건' + (hidden ? ` (완료 ${hidden}건 숨김)` : '');
 
@@ -149,6 +163,9 @@ function render() {
     const main = `<tr data-id="${eid}">` +
       `<td style="white-space:nowrap"><span${ed(eid, 'date', 'date')}>${esc(t.date || '—')}</span></td>` +
       `<td style="white-space:nowrap">${urg}</td>` +
+      `<td style="max-width:260px;font-size:12px;word-break:break-word">${(m => m
+        ? `<a href="${esc(t.email_link || '#')}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit" title="메일 열기">${MAIL_ICON[m.turn]} <b>${esc(m.turn)}</b> <span class="muted">${esc(m.since)}~</span><br>${esc(m.text)}</a>`
+        : '')(mailOf(t))}</td>` +
       `<td style="white-space:nowrap"><span${ed(eid, 'ship_code', 'ship')}>${esc(t.ship_code || '—')}</span></td>` +
       `<td style="white-space:nowrap"><span${ed(eid, 'system', 'text')}>${esc(t.system || '—')}</span></td>` +
       `<td style="white-space:nowrap"><span${ed(eid, 'category', 'text')}>${esc(t.category || '—')}</span></td>` +
@@ -178,11 +195,11 @@ function render() {
         `<input type="text" id="wa-n-${eid}" placeholder="조치 내용 (Enter 로 추가)" style="flex:1;padding:3px 6px;border:1px solid #cbd5e1;border-radius:5px;font-size:12px" onkeydown="if(event.key==='Enter')workTab.addAct('${eid}')">` +
         `<button class="add-btn" style="padding:3px 10px" onclick="workTab.addAct('${eid}')">추가</button></div>`
       : '';
-    const detail = `<tr class="detail-row${OPEN_ACTS[t.id] ? ' open' : ''}" data-acts="${eid}"><td colspan="11" style="background:#f8fafc;padding:6px 12px 8px 40px">${entries}${form}</td></tr>`;
+    const detail = `<tr class="detail-row${OPEN_ACTS[t.id] ? ' open' : ''}" data-acts="${eid}"><td colspan="12" style="background:#f8fafc;padding:6px 12px 8px 40px">${entries}${form}</td></tr>`;
     return main + detail;
   }).join('');
   $('workRoot').innerHTML =
-    '<table><thead><tr><th style="width:80px">등록일</th><th style="width:56px">긴급</th><th style="width:50px">선박</th><th style="width:70px">시스템</th><th style="width:60px">구분</th><th>제목</th><th style="width:80px">기한</th><th style="width:90px">상태</th><th style="width:110px">진행률</th><th>최근 조치</th><th style="width:50px">이력</th></tr></thead><tbody>' +
+    '<table><thead><tr><th style="width:80px">등록일</th><th style="width:56px">긴급</th><th>메일</th><th style="width:50px">선박</th><th style="width:70px">시스템</th><th style="width:60px">구분</th><th>제목</th><th style="width:80px">기한</th><th style="width:90px">상태</th><th style="width:110px">진행률</th><th>최근 조치</th><th style="width:50px">이력</th></tr></thead><tbody>' +
     rows + '</tbody></table>' +
     '<div style="margin-top:8px;color:#94a3b8;font-size:11px">셀 클릭 → 수정 · 🔥 → 긴급도 순환 · 기한 빨강=지남, 주황=7일 내 · 최근 조치 = 조치이력 최신 건(클릭 또는 🗒 → 펼치기·추가) · ✕ 두 번 = 삭제 · BWTS/EGCS 건은 🔧 EGCS·BWTS 이력 탭과 같은 행</div>';
 }
