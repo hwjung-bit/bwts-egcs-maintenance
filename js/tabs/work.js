@@ -163,6 +163,9 @@ function render() {
     const main = `<tr data-id="${eid}">` +
       `<td style="white-space:nowrap"><span${ed(eid, 'date', 'date')}>${esc(t.date || '—')}</span></td>` +
       `<td style="white-space:nowrap">${urg}</td>` +
+      `<td style="max-width:260px;font-size:12px;word-break:break-word">${(m => m
+        ? `<a href="${esc(t.email_link || '#')}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit" title="메일 열기">${MAIL_ICON[m.turn]} <b>${esc(m.turn)}</b> <span class="muted">${esc(m.since)}~</span><br>${esc(m.text)}</a>`
+        : '')(mailOf(t))}</td>` +
       `<td style="white-space:nowrap"><span${ed(eid, 'ship_code', 'ship')}>${esc(t.ship_code || '—')}</span></td>` +
       `<td style="white-space:nowrap"><span${ed(eid, 'system', 'text')}>${esc(t.system || '—')}</span></td>` +
       `<td style="white-space:nowrap"><span${ed(eid, 'category', 'text')}>${esc(t.category || '—')}</span></td>` +
@@ -174,11 +177,7 @@ function render() {
       `<td style="max-width:300px;white-space:pre-wrap;word-break:break-word;cursor:pointer" onclick="workTab.toggleActs('${eid}')" title="클릭 → 조치이력 펼치기">` +
         (list[0]
           ? `<span class="muted" style="font-size:11px;white-space:nowrap">${esc(list[0].date || '')}</span> ${esc(list[0].note || '')}`
-          : esc(t.last_action || '')) +
-        // mail turn (what to do next) right under the latest action
-        (m => m
-          ? `<div style="margin-top:4px;padding:3px 6px;border-left:3px solid ${m.turn === '내 회신' ? '#ef4444' : m.turn === '재촉' ? '#f59e0b' : '#94a3b8'};background:#f8fafc;font-size:12px;white-space:normal"><a href="${esc(t.email_link || '#')}" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="text-decoration:none;color:inherit" title="메일 열기">${MAIL_ICON[m.turn]} <b>${esc(m.turn)}</b> <span class="muted">${esc(m.since)}~</span> ${esc(m.text)}</a></div>`
-          : '')(mailOf(t)) + '</td>' +
+          : esc(t.last_action || '')) + '</td>' +
       `<td style="white-space:nowrap">${actBtn}` +
         (can ? ` <button id="wdel-${eid}" onclick="workTab.deleteTask('${eid}')" style="background:none;border:none;color:#ef4444;cursor:pointer;font-size:13px" title="삭제 (두 번 클릭)">✕</button>` : '') +
       '</td></tr>';
@@ -196,11 +195,11 @@ function render() {
         `<input type="text" id="wa-n-${eid}" placeholder="조치 내용 (Enter 로 추가)" style="flex:1;padding:3px 6px;border:1px solid #cbd5e1;border-radius:5px;font-size:12px" onkeydown="if(event.key==='Enter')workTab.addAct('${eid}')">` +
         `<button class="add-btn" style="padding:3px 10px" onclick="workTab.addAct('${eid}')">추가</button></div>`
       : '';
-    const detail = `<tr class="detail-row${OPEN_ACTS[t.id] ? ' open' : ''}" data-acts="${eid}"><td colspan="11" style="background:#f8fafc;padding:6px 12px 8px 40px">${entries}${form}</td></tr>`;
+    const detail = `<tr class="detail-row${OPEN_ACTS[t.id] ? ' open' : ''}" data-acts="${eid}"><td colspan="12" style="background:#f8fafc;padding:6px 12px 8px 40px">${entries}${form}</td></tr>`;
     return main + detail;
   }).join('');
   $('workRoot').innerHTML =
-    '<table><thead><tr><th style="width:80px">등록일</th><th style="width:56px">긴급</th><th style="width:50px">선박</th><th style="width:70px">시스템</th><th style="width:60px">구분</th><th>제목</th><th style="width:80px">기한</th><th style="width:90px">상태</th><th style="width:110px">진행률</th><th>최근 조치</th><th style="width:50px">이력</th></tr></thead><tbody>' +
+    '<table><thead><tr><th style="width:80px">등록일</th><th style="width:56px">긴급</th><th>메일</th><th style="width:50px">선박</th><th style="width:70px">시스템</th><th style="width:60px">구분</th><th>제목</th><th style="width:80px">기한</th><th style="width:90px">상태</th><th style="width:110px">진행률</th><th>최근 조치</th><th style="width:50px">이력</th></tr></thead><tbody>' +
     rows + '</tbody></table>' +
     '<div style="margin-top:8px;color:#94a3b8;font-size:11px">셀 클릭 → 수정 · 🔥 → 긴급도 순환 · 기한 빨강=지남, 주황=7일 내 · 최근 조치 = 조치이력 최신 건(클릭 또는 🗒 → 펼치기·추가) · ✕ 두 번 = 삭제 · BWTS/EGCS 건은 🔧 EGCS·BWTS 이력 탭과 같은 행</div>';
 }
