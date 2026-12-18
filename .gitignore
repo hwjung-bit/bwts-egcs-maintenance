@@ -13,3 +13,6 @@ pipelines/bwts_log/out/
 .pytest_cache/
 _archive/cache_backup_*/
 _archive/*.log
+
+# EGCS log analysis output (vessel data, repo is public)
+pipelines/egcs_log/out/

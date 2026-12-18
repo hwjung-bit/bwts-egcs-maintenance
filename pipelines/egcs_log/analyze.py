@@ -1,0 +1,212 @@
+"""EGCS LOG yearly analysis: every 2026 log file on the G drive -> vessel x month stats.
+
+Formats
+  - KDB/KSL     : SA*.csv (Panasia CSV)
+  - KLB/KDH     : *_DataLog_YYYY-MM-DD.csv (new-build daily CSV; the twin PDF is skipped)
+  - KDE         : ExportFiles.zip -> Kongsberg "Form 1" PDF (flags only)
+  - other ships : emission-report PDFs (ScrubberReport_*, [XXX] EGCS LOG DATA (...))
+Output: out/egcs_summary.json (gitignored; the repo is public).  publish_snapshot.py grades it.
+Run   : python pipelines/egcs_log/analyze.py
+"""
+import csv
+import io
+import json
+import re
+import statistics as st
+import sys
+import zipfile
+from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from datetime import datetime
+from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8")
+R = Path(r"G:\공유 드라이브\고려에스엠 0033 공무팀 환경기술파트\025  SCRUBBER 업무\04  스크러버 로그 데이터")
+OUT = Path(__file__).resolve().parent / "out"
+YEAR = "2026"
+COLS = ["ME", "GE1", "GE2", "GE3", "GE4", "SO2", "CO2", "RATIO", "SWP", "FLOW", "INP", "OUTP",
+        "DP", "INT", "OUTT", "PH", "PAH", "TURB"]
+TS = re.compile(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})")
+NUM = re.compile(r"-?\d+\.\d+|-?\d+")
+DT = re.compile(r"(\d{4})[/-](\d{1,2})[/-](\d{1,2}) (\d{1,2}):(\d{2}):(\d{2})")
+PANASIA_CSV = ("KDB", "KSL")
+DATALOG_CSV = ("KLB", "KDH")
+
+
+def files(code, pattern):
+    return sorted(p for p in (R / code).rglob(pattern)
+                  if p.is_file() and YEAR in str(p) and "_중복" not in str(p))
+
+
+def pdf_text(data):
+    from pypdf import PdfReader
+    return "\n".join((pg.extract_text() or "") for pg in PdfReader(io.BytesIO(data)).pages)
+
+
+def parse_emission(args):
+    code, path = args
+    try:
+        txt = pdf_text(Path(path).read_bytes())
+    except Exception as e:  # broken PDF: report and skip
+        return code, path, [], str(e)
+    parts = TS.split(txt)
+    rows = []
+    for i in range(1, len(parts) - 1, 2):
+        chunk = parts[i + 1].split("Report")[0].split("Time Vessel")[0]
+        q = [m.start() for m in re.finditer('"', chunk)]
+        if len(q) < 2:
+            continue
+        nums = [float(x) for x in NUM.findall(chunk[q[1] + 1:])]
+        r = {"t": parts[i], "_n": len(nums)}
+        r.update(dict(zip(COLS, nums)))
+        rows.append(r)
+    return code, path, rows, ""
+
+
+def _num(d, *keys):
+    for k in keys:
+        if k in d:
+            try:
+                return float(d[k])
+            except ValueError:
+                return None
+    return None
+
+
+def read_panasia(path):
+    rd = csv.reader(path.read_bytes().decode("utf-8", "replace").splitlines())
+    hdr = [h.strip().replace(" ", "") for h in next(rd)]
+    out = []
+    for rec in rd:
+        if len(rec) < len(hdr):
+            continue
+        d = {h: v.strip() for h, v in zip(hdr, rec)}
+        dt = d["Date"]
+        if re.match(r"\d{1,2}/\d{1,2}/\d{4}$", dt):
+            m_, d_, y_ = dt.split("/")
+            dt = f"{y_}-{int(m_):02d}-{int(d_):02d}"
+        out.append({"t": dt.replace("/", "-") + " " + d["Time"],
+                    "RATIO": _num(d, "CEMS001RI", "CEMS001RATIO"), "SO2": _num(d, "CEMS001SO2(ppm)"),
+                    "CO2": _num(d, "CEMS001CO2(Vol%)"), "FLOW": _num(d, "FM001(m3/h)"),
+                    "PH": _num(d, "WMS002PHI(pH)"), "PAH": _num(d, "WMS002PAHI(ug/l)"),
+                    "TURB": _num(d, "WMS0102TUI(NTU)")})
+    return out
+
+
+def read_datalog(path):
+    out = []
+    for d in csv.DictReader(io.StringIO(path.read_bytes().decode("utf-8", "replace"))):
+        m = DT.match((d.get("Time") or "").strip())
+        if not m:
+            continue
+        y, mo, da, hh, mi, ss = map(int, m.groups())
+        t = f"{y}-{mo:02d}-{da:02d} {hh:02d}:{mi:02d}:{ss:02d}"
+        out.append({"t": t, "RATIO": _num(d, "CEMS1_Ratio"), "SO2": _num(d, "CEMS1_SO2"),
+                    "CO2": _num(d, "CEMS1_CO2"), "FLOW": _num(d, "S_Water_Flow"),
+                    "PH": _num(d, "PH_OVBD"), "PAH": _num(d, "Aggregated_PAH"),
+                    "TURB": _num(d, "Turbidity_OUT"),
+                    "NOTCOMP": (d.get("SCRUBBERSTATUS") or "").lower().startswith("not"),
+                    "ECA": (d.get("EGCSMODE") or "").upper().startswith("ECA")})
+    return out
+
+
+def summarize(rows):
+    by = defaultdict(list)
+    for r in rows:
+        by[r["t"][:7]].append(r)
+    res = {}
+    for mon, rs in sorted(by.items()):
+        rs.sort(key=lambda r: r["t"])
+        run = [r for r in rs if (r.get("FLOW") or 0) > 100 and r.get("CO2") is not None]
+        s = {"rows": len(rs), "days": len({r["t"][:10] for r in rs}), "first": rs[0]["t"],
+             "last": rs[-1]["t"], "run": len(run)}
+        if "NOTCOMP" in rs[0]:
+            s["notcomp"] = sum(1 for r in rs if r["NOTCOMP"])
+            s["eca_rows"] = sum(1 for r in rs if r["ECA"])
+            s["eca_r43v"] = sum(1 for r in rs if r["ECA"] and (r.get("FLOW") or 0) > 100
+                                and (r.get("RATIO") or 0) > 4.3 and (r.get("CO2") or 0) >= 2)
+        if run:
+            rat = [r["RATIO"] for r in run if r.get("RATIO") is not None]
+            co2 = lambda r: r.get("CO2") or 0
+            s.update(
+                ratio_avg=round(st.mean(rat), 2) if rat else None,
+                ratio_max=max(rat) if rat else None,
+                r217v=sum(1 for r in run if (r.get("RATIO") or 0) > 21.7 and co2(r) >= 2),
+                r43v=sum(1 for r in run if (r.get("RATIO") or 0) > 4.3 and co2(r) >= 2),
+                ratio_mode=max(((rat.count(x), x) for x in set(rat)), default=(0, None)) if rat else None,
+                so2_zero=sum(1 for r in run if (r.get("SO2") or 0) <= 0 and co2(r) > 1),
+                co2_low=sum(1 for r in run if co2(r) < 1),
+                turb_gt25=sum(1 for r in run if (r.get("TURB") or 0) > 25),
+                bad999=sum(1 for r in run for k in ("PH", "PAH", "TURB", "SO2", "CO2")
+                           if (r.get(k) or 0) <= -900),
+            )
+            for k in ("PH", "PAH", "TURB"):
+                v = [r[k] for r in run if r.get(k) is not None and r[k] > -900]
+                if v:
+                    s[k.lower() + "_min"], s[k.lower() + "_max"] = min(v), max(v)
+        res[mon] = s
+    return res
+
+
+def kde_summary():
+    from pypdf import PdfReader  # noqa: F401  (fail early if missing)
+    line = re.compile(r"(\d{1,2}/\d{1,2}/\d{4})\s+(\d{1,2}:\d{2}:\d{2} [AP]M)\s+.*?[NS]\s+.*?[EW]\s+"
+                      r"(In Compliance|Not in Compliance)\s+(GLOBAL|SECA)\s+(RUN|STOP)\s+([-\d. ]+)", re.S)
+    zp = files("KDE", "ExportFiles.zip")
+    if not zp:
+        return None
+    z = zipfile.ZipFile(io.BytesIO(zp[0].read_bytes()))
+    f1 = [i for i in z.infolist() if "Form 1" in i.filename][0]
+    rows = []
+    for m in line.finditer(pdf_text(z.read(f1))):
+        t = datetime.strptime(m.group(1) + " " + m.group(2), "%m/%d/%Y %I:%M:%S %p")
+        rows.append({"t": t.strftime("%Y-%m-%d %H:%M:%S"), "comp": m.group(3), "area": m.group(4),
+                     "run": m.group(5), "nums": [float(x) for x in NUM.findall(m.group(6))]})
+    flags, bad = defaultdict(int), defaultdict(int)
+    for r in rows:
+        flags["|".join((r["run"], r["area"], r["comp"]))] += 1
+        for j, v in enumerate(r["nums"]):
+            if v <= -900:
+                bad[str(j)] += 1
+    return {"src": "Kongsberg Form1", "rows": len(rows), "first": rows[0]["t"] if rows else None,
+            "last": rows[-1]["t"] if rows else None, "flags": dict(flags), "neg999_by_col": dict(bad),
+            "stop_days": sorted({r["t"][:10] for r in rows if r["run"] == "STOP"})}
+
+
+def main():
+    out, log = {}, {}
+    for code, reader, pat in [(c, read_panasia, "SA*.csv") for c in PANASIA_CSV] + \
+                             [(c, read_datalog, "*_DataLog_*.csv") for c in DATALOG_CSV]:
+        seen = {}
+        fs = files(code, pat)
+        for p in fs:
+            for r in reader(p):
+                seen[r["t"]] = r
+        out[code] = {"src": "CSV", "files": len(fs), "months": summarize(list(seen.values()))}
+        print(code, "csv files", len(fs), "rows", len(seen), flush=True)
+    skip = set(PANASIA_CSV + DATALOG_CSV + ("KDE",))
+    ships = [d.name for d in R.iterdir() if d.is_dir() and d.name not in skip]
+    jobs = [(c, str(p)) for c in ships for p in files(c, "*.pdf")]
+    rows, nfiles = defaultdict(dict), defaultdict(int)
+    with ProcessPoolExecutor(6) as ex:
+        for code, path, rs, err in ex.map(parse_emission, jobs):
+            nfiles[code] += 1
+            for r in rs:
+                rows[code][r["t"]] = r
+            log[Path(path).name] = err or len(rs)
+            print(code, Path(path).name, err or len(rs), flush=True)
+    for code, d in rows.items():
+        out[code] = {"src": "PDF report", "files": nfiles[code],
+                     "short_rows": sum(1 for r in d.values() if r["_n"] < 18),
+                     "months": summarize(list(d.values()))}
+    kde = kde_summary()
+    if kde:
+        out["KDE"] = kde
+    out["_files"] = log
+    OUT.mkdir(exist_ok=True)
+    (OUT / "egcs_summary.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    print("DONE", OUT / "egcs_summary.json")
+
+
+if __name__ == "__main__":
+    main()

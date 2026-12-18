@@ -38,7 +38,11 @@ function metrics(s, th) {
     { label: `비율 ${th.ratio_global} 초과 (CO2 2%↑)`, v: `${fmt(s.r217v)}행`,
       crit: `1~${th.exceed_min_rows - 1}행 순간 튐(주의) · ${th.exceed_min_rows}행↑ 초과의심`,
       st: s.r217v == null ? 'info' : s.r217v >= th.exceed_min_rows ? 'bad' : s.r217v > 0 ? 'warn' : 'ok' },
-    { label: `비율 ${th.ratio_eca} 초과 (CO2 2%↑)`, v: `${fmt(s.r43v)}행`, crit: 'ECA 운항 시만 해당 · 구역 미판정', st: 'info' },
+    s.eca_rows != null
+      ? { label: `ECA 모드 비율 ${th.ratio_eca} 초과`, v: `${fmt(s.eca_r43v)}행`,
+          crit: `ECA 모드 ${fmt(s.eca_rows)}행 중 · ${th.exceed_min_rows}행↑ 초과의심`,
+          st: !s.eca_r43v ? 'ok' : s.eca_r43v >= th.exceed_min_rows ? 'bad' : 'warn' }
+      : { label: `비율 ${th.ratio_eca} 초과 (CO2 2%↑)`, v: `${fmt(s.r43v)}행`, crit: 'ECA 운항 시만 해당 · 구역 미판정', st: 'info' },
     share(s.so2_zero, 'SO2 0 (CO2 1%↑)'),
     share(s.co2_low, 'CO2 1% 미만'),
     share(s.bad999, '-999 (센서 무효값)'),
@@ -130,9 +134,9 @@ function render() {
     `분석 기준일 ${esc(SNAP.date)}</span>`;
   $('elLegend').innerHTML = `셀 클릭 → 월 상세 · 초과의심 = CO2 2% 이상 구간 SO2/CO2 비율 ${th.ratio_global} 초과 ` +
     `${th.exceed_min_rows}행 이상(미만은 순간 튐 참고) · 센서이상 = CO2 1% 미만·SO2 0·-999 가동행의 ` +
-    `${Math.round(th.invalid_share * 100)}% 이상 또는 비율 고착 · WMS의심 = pH ${th.ph_bad_max}↑ 또는 탁도 ${th.turb_sat} 포화 · ` +
-    `빈칸 = 자료 없음(미수신 포함${meta.missing_nov ? ', 11월 미수신 ' + esc(meta.missing_nov.join('·')) : ''}) · ` +
-    `ECA ${th.ratio_eca} 는 항해구역 미판정이라 참고만 · 출처: ${esc(meta.source || '')}`;
+    `${Math.round(th.invalid_share * 100)}% 이상 또는 비율 고착 · Not in Compliance(시스템 판정) 있으면 초과의심 · KLB·KDH는 로그의 ECA 모드 행에 ECA 기준 적용 · WMS의심 = pH ${th.ph_bad_max}↑ 또는 탁도 ${th.turb_sat} 포화 · ` +
+    `빈칸 = 자료 없음${meta.missing && meta.missing.length ? ` (${esc(meta.missing_month.slice(5))}월 자료 없음: ${esc(meta.missing.join('·'))})` : ''} · ` +
+    `그 외 선박 ECA ${th.ratio_eca} 는 항해구역 미판정이라 참고만 · 출처: ${esc(meta.source || '')}`;
   renderMatrix();
   if (selected) renderDetail(); else $('elDetail').style.display = 'none';
 }
@@ -205,7 +209,7 @@ function renderDetail() {
   <div class="bl-grid">
     <div class="bl-sec"><h4>판정 사유</h4><ul>${c.reasons.map(x => `<li>${esc(x)}</li>`).join('') || '<li class="muted">—</li>'}</ul></div>
     ${fd ? `<div class="bl-sec" style="border-left:3px solid ${LEVEL[fd.level] || '#94a3b8'};padding-left:8px">` +
-      `<h4>선박 종합 소견 (${esc(fd.level)}, ${esc(SNAP.date)})</h4><div style="line-height:1.6">${esc(fd.text)}</div></div>` : ''}
+      `<h4>선박 종합 소견 (${esc(fd.level)}, ${esc(fd.date || SNAP.date)} 분석)</h4><div style="line-height:1.6">${esc(fd.text)}</div></div>` : ''}
   </div>
   <div class="bl-sec"><h4>월 지표 <span class="muted" style="font-weight:400;font-size:11px">흰색 정상 · 노랑 주의 · 빨강 심각 · 회색 참고</span></h4>${tiles(stats, requireTH('egcs_log'))}</div>
   <div class="bl-sec"><h4>${esc(selected.code)} ${F.year}년 월별</h4>

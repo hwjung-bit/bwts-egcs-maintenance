@@ -1,7 +1,7 @@
 """Publish the EGCS monthly LOG analysis to Supabase for the EGCS 로그 tab.
 
-Input : _draft_20261210/egcs_summary.json (vessel x month stats from analyze.py)
-        _draft_20261210/report.py FIND dict (per-vessel findings text, 2026-12-10)
+Input : out/egcs_summary.json (vessel x month stats from analyze.py)
+        _draft_20261210/report.py FIND dict (per-vessel findings text, 2026-12-10; optional)
 Output: watch_snapshot(date=<as-of>, system='EGCS_LOG', payload={ships, meta})
 Grades use contracts/thresholds.json -> egcs_log (no literals here).
 
@@ -11,10 +11,13 @@ import argparse
 import ast
 import json
 import sys
+from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DRAFT = HERE / "_draft_20261210"
+SUMMARY = HERE / "out" / "egcs_summary.json"
+FIND_DATE = "2026-12-10"
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "pipelines" / "bwts_log"))
 sys.stdout.reconfigure(encoding="utf-8")
@@ -24,10 +27,12 @@ SYSTEM = "EGCS_LOG"
 
 
 def load_findings():
+    if not (DRAFT / "report.py").exists():
+        return {}
     tree = ast.parse((DRAFT / "report.py").read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "FIND":
-            return {k: {"level": v[0], "text": v[1]} for k, v in ast.literal_eval(node.value).items()}
+            return {k: {"level": v[0], "text": v[1], "date": FIND_DATE} for k, v in ast.literal_eval(node.value).items()}
     return {}
 
 
@@ -55,6 +60,14 @@ def grade_month(s):
         wms.append(f"pH 최대 {s['ph_max']}")
     if (s.get("turb_max") or 0) >= TH["turb_sat"]:
         wms.append(f"탁도 {s['turb_max']} 포화")
+    eca = s.get("eca_r43v") or 0
+    if eca >= TH["exceed_min_rows"]:
+        why.append(f"ECA 모드 비율 {TH['ratio_eca']} 초과 {eca:,}행")
+    elif eca:
+        notes.append(f"ECA 모드 비율 초과 {eca}행(순간 튐)")
+    nc = s.get("notcomp") or 0
+    if nc:
+        why.append(f"Not in Compliance {nc:,}행(시스템 판정)")
     if why:
         return "초과의심", why + notes + wms
     if inval or stuck:
@@ -83,7 +96,7 @@ def kde_month(k):
 
 
 def build():
-    src = json.loads((DRAFT / "egcs_summary.json").read_text(encoding="utf-8"))
+    src = json.loads(SUMMARY.read_text(encoding="utf-8"))
     find = load_findings()
     ships = {}
     for code, v in src.items():
@@ -100,9 +113,12 @@ def build():
             m, s, g, reasons = kde_month(v)
             months[m] = {"grade": g, "reasons": reasons, "stats": s}
         ships[code] = {"src": v.get("src"), "months": months, "finding": find.get(code)}
+    as_of = date.today().isoformat()
+    prev = f"{as_of[:4]}-{int(as_of[5:7]) - 1:02d}" if as_of[5:7] != "01" else f"{int(as_of[:4]) - 1}-12"
+    missing = sorted(c for c, v in ships.items() if prev not in v["months"])
     return {"ships": ships,
-            "meta": {"as_of": "2026-12-10", "source": "egcs_summary.json (G드라이브 025 SCRUBBER 04 로그)",
-                     "missing_nov": ["KNB", "KSZ", "KMB", "KCB"]}}
+            "meta": {"as_of": as_of, "source": "pipelines/egcs_log/analyze.py (G드라이브 025 SCRUBBER 04 로그 2026 전체)",
+                     "missing_month": prev, "missing": missing}}
 
 
 def main():
