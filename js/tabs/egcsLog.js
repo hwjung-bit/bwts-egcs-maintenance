@@ -117,7 +117,7 @@ function renderMatrix() {
         `<div class="bl-g">${esc(c.grade)}</div><div class="bl-sub">${esc(sub)}</div></td>`;
     }).join('');
     const maker = (shipByCode(code) || {}).egcs_maker || '';
-    const lv = fd ? `<span style="color:${LEVEL[fd.level] || '#64748b'};font-weight:700"> ${esc(fd.level)}</span>` : '';
+    const lv = fd ? `<span style="color:${LEVEL[fd.level] || '#64748b'};font-weight:700;white-space:nowrap"> ${esc(fd.level)}</span>` : '';
     return `<tr><td><b>${esc(code)}</b>${lv}<div style="font-size:10px;color:#94a3b8">${esc(maker)}</div></td>${tds}</tr>`;
   }).join('');
   $('elMatrix').innerHTML = `<div style="overflow-x:auto"><table class="bl-matrix"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
