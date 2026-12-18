@@ -15,12 +15,58 @@ const STYLE = {
   'WMS의심':  { bg: '#F3E5F5', fg: '#6A1B9A' },
   '미가동':   { bg: '#F5F5F5', fg: '#757575' },
 };
-const STAT_COLS = [
-  ['days', '일수'], ['run', '가동행'], ['ratio_avg', '비율 평균'], ['ratio_max', '비율 최대'],
-  ['r217v', '유효>21.7'], ['r43v', '유효>4.3'], ['so2_zero', 'SO2 0'], ['co2_low', 'CO2<1%'],
-  ['bad999', '-999'], ['ph_min', 'pH 최저'], ['ph_max', 'pH 최대'], ['pah_max', 'PAH 최대'],
-  ['turb_max', '탁도 최대'], ['turb_gt25', '탁도>25'], ['notcomp', 'Not in Compliance'],
-];
+// Monthly indicator tiles: value, criterion text, status (ok / warn / bad / info).
+const TONE = {
+  ok:   { bd: '#e2e8f0', bg: '#fff',    fg: '#334155', tag: '정상' },
+  warn: { bd: '#F9A825', bg: '#FFFDE7', fg: '#8D6E00', tag: '주의' },
+  bad:  { bd: '#C62828', bg: '#FFEBEE', fg: '#C62828', tag: '심각' },
+  info: { bd: '#e2e8f0', bg: '#f8fafc', fg: '#64748b', tag: '참고' },
+};
+function metrics(s, th) {
+  const run = s.run || 0;
+  const pct = n => run ? ` (${Math.round(n / run * 100)}%)` : '';
+  const share = (n, label) => ({ v: `${fmt(n)}행${pct(n)}`,
+    crit: `가동행의 ${th.warn_share * 100}%↑ 주의 · ${th.invalid_share * 100}%↑ 심각`,
+    st: !run || n == null ? 'info' : n / run >= th.invalid_share ? 'bad' : n / run >= th.warn_share ? 'warn' : 'ok', label });
+  const [modeN, modeV] = s.ratio_mode || [0, null];
+  const m = [
+    { label: '가동행', v: fmt(s.run), crit: `S.W 유량 100 m³/h 초과 · ${fmt(s.days)}일`, st: 'info' },
+    { label: 'SO2/CO2 비율 평균', v: fmt(s.ratio_avg), crit: `${th.ratio_global} 이하 (ECA ${th.ratio_eca} 참고)`,
+      st: s.ratio_avg == null ? 'info' : s.ratio_avg > th.ratio_global ? 'bad' : 'ok' },
+    { label: 'SO2/CO2 비율 최대', v: fmt(s.ratio_max), crit: `${th.ratio_global} 이하`,
+      st: s.ratio_max == null ? 'info' : s.ratio_max > th.ratio_global ? 'warn' : 'ok' },
+    { label: `비율 ${th.ratio_global} 초과 (CO2 2%↑)`, v: `${fmt(s.r217v)}행`,
+      crit: `1~${th.exceed_min_rows - 1}행 순간 튐(주의) · ${th.exceed_min_rows}행↑ 초과의심`,
+      st: s.r217v == null ? 'info' : s.r217v >= th.exceed_min_rows ? 'bad' : s.r217v > 0 ? 'warn' : 'ok' },
+    { label: `비율 ${th.ratio_eca} 초과 (CO2 2%↑)`, v: `${fmt(s.r43v)}행`, crit: 'ECA 운항 시만 해당 · 구역 미판정', st: 'info' },
+    share(s.so2_zero, 'SO2 0 (CO2 1%↑)'),
+    share(s.co2_low, 'CO2 1% 미만'),
+    share(s.bad999, '-999 (센서 무효값)'),
+    { label: '비율 고착', v: modeV ? `${fmt(modeV)} × ${fmt(modeN)}행${pct(modeN)}` : '—',
+      crit: `같은 값 ${th.stuck_share * 100}%↑ 심각`,
+      st: !run || !modeV ? 'info' : modeN / run >= th.stuck_share ? 'bad' : 'ok' },
+    { label: 'pH 최저', v: fmt(s.ph_min), crit: `${th.ph_min_ref} 이상 (배출수, 참고)`,
+      st: s.ph_min == null ? 'info' : s.ph_min < th.ph_min_ref ? 'warn' : 'ok' },
+    { label: 'pH 최대', v: fmt(s.ph_max), crit: `${th.ph_bad_max} 이상 = 측정 불가 값`,
+      st: s.ph_max == null ? 'info' : s.ph_max >= th.ph_bad_max ? 'bad' : 'ok' },
+    { label: 'PAH 최대 (µg/L)', v: fmt(s.pah_max), crit: `${th.pah_ref} 이하 (유량별 상이, 참고)`,
+      st: s.pah_max == null ? 'info' : s.pah_max > th.pah_ref ? 'warn' : 'ok' },
+    { label: '탁도 최대 (NTU)', v: fmt(s.turb_max), crit: `${th.turb_ref} 초과 주의 · ${th.turb_sat} 포화 심각`,
+      st: s.turb_max == null ? 'info' : s.turb_max >= th.turb_sat ? 'bad' : s.turb_max > th.turb_ref ? 'warn' : 'ok' },
+  ];
+  if (s.notcomp != null) m.push({ label: 'Not in Compliance', v: `${fmt(s.notcomp)}행`, crit: '0행',
+    st: s.notcomp > 0 ? 'bad' : 'ok' });
+  return m;
+}
+function tiles(s, th) {
+  return '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px">' +
+    metrics(s, th).map(x => { const t = TONE[x.st];
+      return `<div style="border:1px solid ${t.bd};border-left:4px solid ${t.bd};background:${t.bg};border-radius:6px;padding:8px 10px">` +
+        `<div style="display:flex;justify-content:space-between;gap:6px;font-size:11px;color:#64748b">` +
+        `<span>${esc(x.label)}</span><b style="color:${t.fg};white-space:nowrap">${t.tag}</b></div>` +
+        `<div style="font-size:20px;font-weight:700;color:${t.fg};font-variant-numeric:tabular-nums;margin:2px 0">${x.v}</div>` +
+        `<div style="font-size:10.5px;color:#94a3b8">기준: ${esc(x.crit)}</div></div>`; }).join('') + '</div>';
+}
 const LEVEL = { '심각': '#C62828', '주의': '#E65100' };
 
 const F = { year: String(new Date().getFullYear()), filter: '' };
@@ -143,8 +189,6 @@ function renderDetail() {
   box.style.display = '';
   const st = STYLE[c.grade] || STYLE['미가동'];
   const stats = c.stats || {};
-  const statRows = STAT_COLS.filter(([k]) => stats[k] != null)
-    .map(([k, l]) => `<tr><td>${l}</td><td style="text-align:right;font-variant-numeric:tabular-nums">${fmt(stats[k])}</td></tr>`).join('');
   const year = Object.entries(s.months).filter(([m]) => m.startsWith(F.year)).sort()
     .map(([m, x]) => `<tr${m === selected.period ? ' style="background:#eff6ff"' : ''}><td>${m}</td>` +
       `<td><span class="bl-badge" style="background:${(STYLE[x.grade] || {}).bg};color:${(STYLE[x.grade] || {}).fg}">${esc(x.grade)}</span></td>` +
@@ -160,10 +204,10 @@ function renderDetail() {
   </div>
   <div class="bl-grid">
     <div class="bl-sec"><h4>판정 사유</h4><ul>${c.reasons.map(x => `<li>${esc(x)}</li>`).join('') || '<li class="muted">—</li>'}</ul></div>
-    <div class="bl-sec"><h4>월 지표</h4><table class="cal-table">${statRows}</table></div>
     ${fd ? `<div class="bl-sec" style="border-left:3px solid ${LEVEL[fd.level] || '#94a3b8'};padding-left:8px">` +
       `<h4>선박 종합 소견 (${esc(fd.level)}, ${esc(SNAP.date)})</h4><div style="line-height:1.6">${esc(fd.text)}</div></div>` : ''}
   </div>
+  <div class="bl-sec"><h4>월 지표 <span class="muted" style="font-weight:400;font-size:11px">흰색 정상 · 노랑 주의 · 빨강 심각 · 회색 참고</span></h4>${tiles(stats, requireTH('egcs_log'))}</div>
   <div class="bl-sec"><h4>${esc(selected.code)} ${F.year}년 월별</h4>
     <table class="cal-table" style="width:100%"><thead><tr><th>월</th><th>판정</th><th>사유</th></tr></thead><tbody>${year}</tbody></table></div>`;
 }

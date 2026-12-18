@@ -236,6 +236,10 @@
     "turb_sat": 1000,
     "min_year": 2025,
     "exceed_min_rows": 3,
-    "_doc": "EGCS 월간 LOG 판정(pipelines/egcs_log/publish_snapshot.py → watch_snapshot system EGCS_LOG, EGCS 로그 탭). 가동 = S.W 유량 100 m³/h 초과 행. 초과의심 = CO2 2% 이상 구간의 SO2/CO2 비율이 ratio_global 초과(유효 초과)한 행이 exceed_min_rows 이상(미만은 순간 튐으로 참고 표시). 센서이상 = 가동행 중 CO2 1% 미만 또는 SO2 0 또는 -999 비율이 invalid_share 이상, 또는 비율 최빈값(>0) 비중이 stuck_share 이상(고착). WMS 의심 = pH 최대 ph_bad_max 이상 또는 탁도 최대 turb_sat 이상. ECA(ratio_eca)는 항해구역 판정 미적용이라 참고만. min_year 이전 월은 날짜 판독 오류로 제외."
+    "warn_share": 0.1,
+    "ph_min_ref": 6.5,
+    "pah_ref": 50,
+    "turb_ref": 25,
+    "_doc": "EGCS 월간 LOG 판정(pipelines/egcs_log/publish_snapshot.py → watch_snapshot system EGCS_LOG, EGCS 로그 탭). 가동 = S.W 유량 100 m³/h 초과 행. 초과의심 = CO2 2% 이상 구간의 SO2/CO2 비율이 ratio_global 초과(유효 초과)한 행이 exceed_min_rows 이상(미만은 순간 튐으로 참고 표시). 센서이상 = 가동행 중 CO2 1% 미만 또는 SO2 0 또는 -999 비율이 invalid_share 이상, 또는 비율 최빈값(>0) 비중이 stuck_share 이상(고착). WMS 의심 = pH 최대 ph_bad_max 이상 또는 탁도 최대 turb_sat 이상. ECA(ratio_eca)는 항해구역 판정 미적용이라 참고만. min_year 이전 월은 날짜 판독 오류로 제외. 월 지표 색: warn_share(주의)~invalid_share(심각) 무효행 비중, ph_min_ref·pah_ref·turb_ref 는 주의(참고) 기준."
   }
 }
