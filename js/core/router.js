@@ -23,8 +23,8 @@ export const ROUTER_BUILD = BUILD;
 export const GROUPS = [
   { key: 'home',    label: '🏠 종합',          subs: [{ id: 'home' }] },
   { key: 'work',    label: '📋 업무',          subs: [{ id: 'work' }] },
-  { key: 'equip',   label: '🔧 EGCS·BWTS',     subs: [{ id: 'status', label: '📊 현황' },
-                                                   { id: 'repairs', label: '🔧 수리 이력' }] },
+  // 📊 현황 탭은 2026-12-21 삭제 — 운용현황·가동률은 공무팀 대시보드 하나로 (상태는 status_sync 자동)
+  { key: 'equip',   label: '🔧 EGCS·BWTS 이력', subs: [{ id: 'repairs' }] },
   { key: 'reports', label: '📑 서비스 리포트', subs: [{ id: 'reports' }] },
   { key: 'logs',    label: '🧪 로그 분석',     subs: [{ id: 'bwtsLog', label: 'BWTS' },
                                                    { id: 'egcsLog', label: 'EGCS' },

@@ -8,12 +8,14 @@ import { sb } from '../core/supabase.js';
 import { S } from '../core/state.js';
 import { $, esc } from '../core/dom.js';
 import { go } from '../core/router.js';
-import { STATUS_LIST, stNorm } from '../shared/constants.js';
+import { STATUS_LIST } from '../shared/constants.js';
 import { panelHtml, calPanelsHtml } from '../shared/calSummary.js';
 import { GRADES } from './bwtsLog.js';
 
 const GRADE_DOT = { '운전양호': '#4CAF50', '점검필요': '#FF9800', '수리후정상': '#42A5F5', '미운전': '#9E9E9E', '미수신': '#F44336', '데이터불량': '#9C27B0', '판독실패': '#FDD835' };
 const GOOD = ['운전양호', '수리후정상'];
+// 운용현황·가동률은 공무팀 대시보드 한 곳 (2026-12-21 관리대장 현황 탭 삭제)
+const DASH_URL = 'https://dashboard.kmtcdash.com/';
 
 function mount(root) {
   root.innerHTML = '<div class="wrap" id="homeRoot"><div class="loading"><span class="spin"></span> KPI 로딩...</div></div>';
@@ -82,34 +84,6 @@ function repairPanel() {
   });
 }
 
-/* 현황 탭의 선박별 상태 — 같은 규칙(문제 > 운용가능 > 정상), 칩은 정상이 아닌 배 */
-const SYS = { bwts: 'BWTS', egcs_wms: 'WMS', egcs_cems: 'CEMS', egcs_body: 'BODY', egcs_etc: 'ETC' };
-const ST_COLOR = { '정상': '#16a34a', '운용가능': '#d97706', '문제': '#e11d48' };
-function statusPanel() {
-  const ships = S.SHIPS.filter(s => !s.hidden);
-  const cnt = { '정상': 0, '운용가능': 0, '문제': 0 };
-  const chips = [];
-  ships.forEach(s => {
-    const by = { '문제': [], '운용가능': [] };
-    Object.keys(SYS).forEach(f => { const v = stNorm(s[f + '_status']); if (by[v]) by[v].push(SYS[f]); });
-    const worst = by['문제'].length ? '문제' : (by['운용가능'].length ? '운용가능' : '정상');
-    cnt[worst]++;
-    ['문제', '운용가능'].forEach(st => {
-      if (by[st].length) chips.push({
-        text: `${s.code} ${by[st].join('·')}`, color: ST_COLOR[st],
-        title: st + ' — ' + by[st].map(sys => (s[Object.keys(SYS).find(f => SYS[f] === sys) + '_memo'] || '').trim()).filter(Boolean).join(' / '),
-      });
-    });
-  });
-  return panelHtml({
-    title: '장비 현황', unit: `${ships.length}척`, tab: 'status',
-    big: `${cnt['정상']}/${ships.length}`, bigLabel: '정상', bigCls: cnt['문제'] ? 'rose' : (cnt['운용가능'] ? 'amber' : 'green'),
-    bigTitle: '선박 기준 — 문제(운전 불가) > 운용가능 > 정상',
-    segs: ['정상', '운용가능', '문제'].map(st => ({ n: cnt[st], label: st, color: ST_COLOR[st] })),
-    chips, chipsEmpty: '전 선박 정상',
-  });
-}
-
 /* 긴급도 '상' 인 미완료 수리 — 업무대장 긴급도 칸 또는 수리이력 🔥 토글. 클릭 → 그 행으로 */
 function urgentListHtml() {
   // 긴급 상 = 시스템 구분 없이 전체 업무(S.TASKS). 수리이력만 보던 S.REPAIRS 는 BWTS/EGCS 뿐이라
@@ -145,13 +119,11 @@ function render(k, log) {
   <div class="stats" style="padding:0 0 12px">
     ${card(k.bwts_target, 'BWTS 대상', 'blue', "homeTab.go('ships')")}
     ${card(k.egcs_target, 'EGCS 대상', 'green', "homeTab.go('ships')")}
-    ${card(k.status_ok, '정상', 'green', "homeTab.go('status')")}
-    ${card(k.status_repairing, '운용가능', 'amber', "homeTab.go('status')")}
-    ${card(k.status_issue, '문제(운전 불가)', 'rose', "homeTab.go('status')")}
+    ${card('↗', '운용현황·가동률 (공무팀 대시보드)', 'amber', `window.open('${DASH_URL}', '_blank')`)}
     ${card(k.repairs_open, '진행 중 수리', 'purple', "homeTab.go('repairs')")}
     ${card(k.bwts_log_review_pending, '로그 재검토 대기', 'teal', 'homeTab.goLog()')}
   </div>
-  <div class="cal-dash home-dash">${statusPanel()}${cal}${logPanel(k, log)}${repairPanel()}</div>
+  <div class="cal-dash home-dash">${cal}${logPanel(k, log)}${repairPanel()}</div>
   ${urgentListHtml()}`;
 }
 

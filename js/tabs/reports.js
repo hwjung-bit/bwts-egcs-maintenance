@@ -5,8 +5,8 @@
 // guesses from the subject and body (PDFs are not read); editing any of them
 // sets edited=true so the importer leaves them alone afterwards.
 //
-// 선박별 집계: 수리 연결된 건의 정지 일수(수리 등록일 → 마지막 방선일,
-// 없으면 리포트 메일일)를 겹침 없이 연도 안으로 잘라 합산 → 추정 가동률.
+// 선박별 집계: 작업 종류별 리포트 수 · 마지막 방선 · 연결 수리건.
+// 가동률은 여기서 계산하지 않음 — 공무팀 대시보드(고장기록.xlsx 기준) 한 곳 (2026-12-21).
 import { S } from '../core/state.js';
 import { sb, dbSave } from '../core/supabase.js';
 import { $, esc, toast, inlineEdit } from '../core/dom.js';
@@ -188,9 +188,6 @@ function listTable(rows) {
 /* ── 선박별 집계 ──────────────────────────────────── */
 function shipSummary(rows) {
   const year = F.year || today().slice(0, 4);
-  const yStart = year + '-01-01';
-  const yEnd = year === today().slice(0, 4) ? today() : year + '-12-31';
-  const span = dayDiff(yStart, yEnd) + 1;
   const keys = {};
   rows.forEach(r => { (keys[r.ship_code + '|' + r.system] = keys[r.ship_code + '|' + r.system] || []).push(r); });
   const ordered = sortByShipOrder([...new Set(rows.map(r => r.ship_code))]);
@@ -200,45 +197,22 @@ function shipSummary(rows) {
     if (!list) return;
     const n = t => list.filter(r => r.work_type === t).length;
     const lastVisit = list.map(r => r.visit_end || r.visit_start || '').filter(Boolean).sort().pop() || '';
-    // Downtime per linked repair: registered → last visit end (else completed / today)
-    const byRepair = {};
-    S.SR.filter(r => !r.excluded && r.ship_code === code && r.system === sys && r.repair_id)
-      .forEach(r => { (byRepair[r.repair_id] = byRepair[r.repair_id] || []).push(r); });
-    // A report mail means the visit is over, so the stop ends at the latest
-    // visit date or report mail of that repair. Overlaps count once.
-    const spans = [];
-    Object.keys(byRepair).forEach(rid => {
-      const rep = repairById(rid);
-      if (!rep || !rep.date) return;
-      const end = byRepair[rid].map(r => r.visit_end || r.visit_start || kstDay(r.mail_at)).sort().pop();
-      const a = rep.date > yStart ? rep.date : yStart;
-      const b = end < yEnd ? end : yEnd;
-      if (b >= a) spans.push([a, b]);
-    });
-    let down = 0, curA = null, curB = null;
-    spans.sort((x, y) => x[0] < y[0] ? -1 : 1).forEach(([a, b]) => {
-      if (curB && a <= curB) { if (b > curB) curB = b; return; }
-      if (curB) down += dayDiff(curA, curB) + 1;
-      curA = a; curB = b;
-    });
-    if (curB) down += dayDiff(curA, curB) + 1;
-    const avail = Math.max(0, 100 * (1 - down / span));
+    const nRepair = new Set(S.SR.filter(r => !r.excluded && r.ship_code === code && r.system === sys && r.repair_id)
+      .map(r => r.repair_id)).size;
     out.push('<tr>' +
       `<td><b>${esc(code)}</b></td><td><span class="pill pill-${sys === 'BWTS' ? 'bwts' : 'egcs'}">${sys}</span></td>` +
       `<td style="text-align:center">${list.length}</td><td style="text-align:center">${n('수리')}</td>` +
       `<td style="text-align:center">${n('검교정')}</td><td style="text-align:center">${n('정기점검')}</td>` +
       `<td style="text-align:center">${n('개조·설치') + n('기타')}</td>` +
       `<td style="text-align:center">${esc(lastVisit)}</td>` +
-      `<td style="text-align:center">${Object.keys(byRepair).length}</td>` +
-      `<td style="text-align:center">${down || ''}</td>` +
-      `<td style="text-align:center;font-weight:600;color:${avail < 95 ? '#dc2626' : '#16a34a'}">${avail.toFixed(1)}%</td>` +
+      `<td style="text-align:center">${nRepair}</td>` +
       '</tr>');
   }));
   if (!out.length) return '<div class="muted" style="padding:24px">해당 건 없음</div>';
-  return `<div class="muted" style="font-size:12px;margin-bottom:8px">${esc(year)}년 기준 (${span}일) · 정지 일수 = 연결된 수리건의 등록일 → 마지막 방선일
-    (없으면 리포트 메일일), 겹치는 기간은 한 번만, 연도 안으로 잘라 합산 · 가동률 = 1 − 정지/기간 (추정)</div>` +
+  return `<div class="muted" style="font-size:12px;margin-bottom:8px">${esc(year)}년 기준 · 가동률은
+    <a href="https://dashboard.kmtcdash.com/" target="_blank" rel="noopener">공무팀 대시보드</a> 🌿 환경파트 (고장기록 기준)</div>` +
     '<table style="width:auto"><thead><tr><th>선박</th><th>장비</th><th>리포트</th><th>수리</th><th>검교정</th><th>정기점검</th>' +
-    '<th>기타</th><th>마지막 방선</th><th>수리건</th><th>정지 일수</th><th>추정 가동률</th></tr></thead><tbody>' +
+    '<th>기타</th><th>마지막 방선</th><th>수리건</th></tr></thead><tbody>' +
     out.join('') + '</tbody></table>';
 }
 
