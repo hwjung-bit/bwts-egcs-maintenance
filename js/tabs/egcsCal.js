@@ -146,7 +146,7 @@ function makerTable(g, equipSet, map, CYCLE, WARN) {
         const d = map[s + '|' + o.key];
         return d ? '\n' + o.group + ' ' + o.sensor + ': ' + (d.last_date || '미기재') : '';
       }).join('');
-      return `<th style="text-align:center;cursor:pointer;padding:5px 4px;font-size:13px" onclick="egcsCalTab.copyShip('${esc(s)}')" title="클릭 → ${esc(s)} 검교정 이력 복사${gear ? '\nWMS·CEMS: ' + esc(gear) : ''}${memo ? '\n메모: ' + esc(memo) : ''}${last ? '\n\n[직전 검교정·교체일]' + esc(last) : ''}">${esc(s)}${memo ? ' 📝' : ''}` +
+      return `<th style="text-align:center;cursor:pointer;padding:5px 4px;font-size:13px" onclick="egcsCalTab.copyShip('${esc(s)}')" title="클릭 → ${esc(s)} 검교정 이력 복사${gear ? '\nWMS·CEMS: ' + esc(gear) : ''}${memo ? '\n메모: ' + esc(memo) : ''}${last ? '\n\n[직전 검교정·교체일]' + esc(last) : ''}">${esc(s)}${memo ? ' *' : ''}` +
         (gear ? `<div style="font-size:10px;font-weight:400;color:#64748b;line-height:1.1">${esc(gear)}</div>` : '') + '</th>';
     }).join('') + '</tr>';
   let body = '';
@@ -183,7 +183,7 @@ function makerTable(g, equipSet, map, CYCLE, WARN) {
     }).join('');
     body += `<tr>${groupTh}<th style="text-align:center;background:#f8fafc;font-weight:700;font-size:13px;padding:5px 3px">${esc(o.sensor)}</th>${tds}</tr>`;
   });
-  return `<div style="margin:8px 0 3px;font-weight:800;font-size:12px;color:#0f172a">🏭 ${esc(g.label)} <span style="font-weight:400;color:#94a3b8;font-size:10px">${ships.length}척</span></div>` +
+  return `<div style="margin:8px 0 3px;font-weight:800;font-size:12px;color:#0f172a">${esc(g.label)} <span style="font-weight:400;color:#94a3b8;font-size:10px">${ships.length}척</span></div>` +
     '<div style="overflow-x:auto"><table class="cal-table" style="width:auto;table-layout:fixed">' + colg + '<thead>' + thead + '</thead><tbody>' + body + '</tbody></table></div>';
 }
 
@@ -215,11 +215,11 @@ function cycleBoxHtml(CYCLE, WARN) {
       `<td style="text-align:center;color:#64748b">${r.note || ''}</td></tr>`;
   }).join('');
   return '<details style="margin-bottom:12px;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;background:#f8fafc">' +
-    `<summary style="cursor:pointer;font-weight:700;font-size:13px;color:#1d4ed8">📘 검교정 주기 <span style="font-weight:400;color:#64748b;font-size:11px">— 클릭하여 펼치기 · 만료 ${Math.round(WARN / 30)}개월 전부터 주황</span></summary>` +
+    `<summary style="cursor:pointer;font-weight:700;font-size:13px;color:#1d4ed8">검교정 주기 <span style="font-weight:400;color:#64748b;font-size:11px">— 클릭하여 펼치기 · 만료 ${Math.round(WARN / 30)}개월 전부터 주황</span></summary>` +
     '<div style="margin-top:8px;overflow-x:auto"><table class="cal-table" style="width:auto">' +
     '<thead><tr><th>제조사</th><th>센서</th><th>모델</th><th>검교정</th><th>신품교환</th><th>비고</th></tr></thead>' +
     `<tbody>${rows}</tbody></table>` +
-    '<button style="margin-top:8px" onclick="egcsCalTab.copyCycles()">📋 주기표 복사</button></div></details>';
+    '<button style="margin-top:8px" onclick="egcsCalTab.copyCycles()">주기표 복사</button></div></details>';
 }
 function copyCycles() {
   const th = requireTH('egcs_calibration');

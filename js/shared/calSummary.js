@@ -111,4 +111,10 @@ export function calPanelsHtml() {
     calPanel('EGCS 검교정', 'WMS 센서', egcsItems(), eth.stale_after_days, 'egcsCal');
 }
 
+/* 종합 KPI 줄 — same items and judgment as the panels above */
+export function calKpis() {
+  const sum = items => items.reduce((n, i) => { n[i.lv] = (n[i.lv] || 0) + 1; n.total++; return n; }, { ok: 0, soon: 0, expired: 0, unknown: 0, total: 0 });
+  return { bwts: sum(bwtsItems()), egcs: sum(egcsItems()) };
+}
+
 window.calDash = { go };

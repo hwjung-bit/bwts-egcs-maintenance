@@ -23,7 +23,7 @@ const STYLE = {
   '데이터불량': { bg: '#F3E5F5', fg: '#6A1B9A', dot: '#9C27B0' },
   '판독실패':   { bg: 'repeating-linear-gradient(135deg,#FFF9C4 0 6px,#FFE082 6px 12px)', fg: '#7A5C00', dot: '#FDD835' },
 };
-const REVIEW_MARK = { requested: '❓', reviewed: '✅', overridden: '✎', escalated: '🚩' };
+const REVIEW_MARK = { requested: '?', reviewed: '✓', overridden: '✎', escalated: '⚑' };
 const COLS = 'ship_code,period,grade,grade_rule,grade_reasons,reception,ballast_count,deballast_count,op_days,' +
   'tro_b_avg,tro_b_min,tro_d_max,tro_b_in_range,tro_d_compliant,trip_count,alarm_count,integrity,chattering,' +
   'review_status,final_grade,review_note,reviewed_by,reviewed_at,analyzed_at';
@@ -118,19 +118,15 @@ function mount(root) {
   <div class="filters" id="blFilters">
     <select id="blYear"></select>
     <span id="blChips" style="display:flex;gap:4px;flex-wrap:wrap"></span>
-    <button class="refresh-btn" id="blReload">🔄 새로고침</button>
-    <a href="https://drive.google.com/drive/folders/1uyWbZUdTIkegHJUBnC5MQs4QEWQanBxE" target="_blank"
-      style="text-decoration:none;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:5px 14px;font-size:12px;font-weight:600;color:#15803d"
-      title="Google Drive BWTS LOG DATA 폴더 열기">📁 LOG 폴더</a>
-    <button onclick="bwtsLogTab.recheck()"
-      style="cursor:pointer;background:#eff6ff;border:1px solid #93c5fd;border-radius:8px;padding:5px 14px;font-size:12px;font-weight:600;color:#1d4ed8"
-      title="미수신·부분수신이던 칸 중 새 파일이 들어온 것 + 처음 보는 달만 분석 (Claude 안 씀) — kmtcfolder 등록된 PC에서만 작동">📥 수신분 분석</button>
-    <button onclick="bwtsLogTab.chatterList()"
-      style="cursor:pointer;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:5px 14px;font-size:12px;font-weight:600;color:#c2410c"
-      title="밸브 채터링 걸린 선박·월을 한 번에 목록으로">🔧 채터링 목록</button>
-    <button onclick="bwtsLogTab.missingPanel()"
-      style="cursor:pointer;background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;padding:5px 14px;font-size:12px;font-weight:600;color:#b91c1c"
-      title="최신 분석월 미수신 선박에 로그 제출 요청 메일">✉ 미수신 요청</button>
+    <button class="refresh-btn" id="blReload">새로고침</button>
+    <a href="https://drive.google.com/drive/folders/1uyWbZUdTIkegHJUBnC5MQs4QEWQanBxE" target="_blank" class="btn"
+      title="Google Drive BWTS LOG DATA 폴더 열기">LOG 폴더</a>
+    <button onclick="bwtsLogTab.recheck()" class="btn"
+      title="미수신·부분수신이던 칸 중 새 파일이 들어온 것 + 처음 보는 달만 분석 (Claude 안 씀) — kmtcfolder 등록된 PC에서만 작동">수신분 분석</button>
+    <button onclick="bwtsLogTab.chatterList()" class="btn"
+      title="밸브 채터링 걸린 선박·월을 한 번에 목록으로">채터링 목록</button>
+    <button onclick="bwtsLogTab.missingPanel()" class="btn"
+      title="최신 분석월 미수신 선박에 로그 제출 요청 메일">미수신 요청</button>
     <span class="count" id="blCnt"></span>
   </div>
   <div class="wrap">
@@ -138,7 +134,7 @@ function mount(root) {
     <div id="blDetail" class="bl-detail" style="display:none"></div>
     <div style="margin-top:8px;color:#94a3b8;font-size:11px">
       셀 클릭 → 상세·재검토 · 표시 등급 = 검토 후 등급(있으면) 또는 자동 판정 ·
-      빗금 = 판독실패(파서가 못 읽은 것으로 의심 — 미운전 아님) · ⚙ 밸브 채터링(참고, 등급 무관) · ❓ 재검토 요청 중 · ✅ 검토 완료 · ✎ 등급 수정됨 ·
+      빗금 = 판독실패(파서가 못 읽은 것으로 의심 — 미운전 아님) · ⚙ 밸브 채터링(참고, 등급 무관) · ? 재검토 요청 중 · ✓ 검토 완료 · ✎ 등급 수정됨 ·
       갱신: <code>pipelines/bwts_log/run.py</code></div>
   </div>`;
   $('blYear').onchange = e => { F.year = e.target.value; loadYear().then(renderAll); };
@@ -164,6 +160,7 @@ async function loadYear() {
 
 function refresh() {
   loadYear().then(renderAll).catch(e => {
+    if (!$('blMatrix')) return;   // left the tab while loading
     $('blMatrix').innerHTML = `<div class="tab-error"><b>⚠ BWTS 로그 데이터 로드 실패</b><code>${esc(e.message)}</code></div>`;
   });
 }
@@ -186,15 +183,15 @@ function renderAll() {
     `<select id="blFilterSel" onchange="bwtsLogTab.filter(this.value)" title="등급·검토 상태로 걸러보기">`
     + opt('', '전체', ROWS.length)
     + GRADES.map(g => opt(g, g, cnt[g] || 0)).join('')
-    + opt('requested', '❓ 재검토 대기', req)
-    + opt('escalated', '🚩 확인요청', esc_)
+    + opt('requested', '? 재검토 대기', req)
+    + opt('escalated', '⚑ 확인요청', esc_)
     + opt('reviewed', '검토·수정됨', rev)
     + '</select>';
   const bl = requireTH('bwts_log');
   $('blCnt').innerHTML = `${ROWS.length} vessel-months`
     + `<span class="muted" style="margin-left:10px;font-size:11px">`
     + `${VALVE_SVG('#dc2626')} 채터링 심각(${bl.chatter_severe_min_events}회+) · `
-    + `${VALVE_SVG('#ea580c')} 주의(${bl.chatter_report_min_events}~) · ⚙ 참고표시 · 🚩 확인요청</span>`;
+    + `${VALVE_SVG('#ea580c')} 주의(${bl.chatter_report_min_events}~) · ⚙ 참고표시 · ⚑ 확인요청</span>`;
   renderMatrix();
   if (selected) renderDetail();
 }
@@ -239,7 +236,7 @@ function renderMatrix() {
           + VALVE_SVG(ch.level === '심각' ? '#dc2626' : '#ea580c') + '</span>'
         : '';
       const ft = fuTaskOfCell(code, r.period);
-      const fu = ft ? ` <span class="bl-mark" title="후처리 업무: ${esc(ft.title || ft.id)} — ${esc(ft.status)}">${ft.status === '완료' ? '☑' : '📋'}</span>` : '';
+      const fu = ft ? ` <span class="bl-mark" title="후처리 업무: ${esc(ft.title || ft.id)} — ${esc(ft.status)}">${ft.status === '완료' ? '☑' : '☐'}</span>` : '';
       return `<td class="bl-cell" style="background:${st.bg};color:${st.fg};${dim}${sel}" onclick="bwtsLogTab.select('${esc(r.ship_code)}','${esc(r.period)}')" title="${esc(code)} ${esc(r.period)} ${esc(g)}${r.grade !== g ? ' (자동: ' + esc(r.grade) + ')' : ''}">` +
         `<div class="bl-g">${esc(g)}${mark ? ' <span class="bl-mark">' + mark + '</span>' : ''}${flag}${valve}${fu}</div><div class="bl-sub">${esc(sub)}</div></td>`;
     }).join('');
@@ -259,7 +256,7 @@ function followupHtml(r) {
     const acts = fuActs(t.id).map(a => `<li><span class="muted">${esc(a.date || '')}</span> ${esc(a.note || '')}</li>`).join('')
       || '<li class="muted">조치이력 없음</li>';
     return `<div style="border-left:3px solid ${t.status === '완료' ? '#94a3b8' : '#ea580c'};padding:4px 8px;margin:6px 0">
-      <div><b>${esc(t.title || t.id)}</b> <span class="pill">${esc(t.status)}</span>${t.urgency ? ` <span class="urg-badge urg-${esc(t.urgency)}">🔥 ${esc(t.urgency)}</span>` : ''}
+      <div><b>${esc(t.title || t.id)}</b> <span class="pill">${esc(t.status)}</span>${t.urgency ? ` <span class="urg-badge urg-${esc(t.urgency)}">${esc(t.urgency)}</span>` : ''}
       <span class="muted" style="font-size:11px">${esc(t.origin || '')} · 등록 ${esc(t.date || '')}${t.due_date ? ' · 기한 ' + esc(t.due_date) : ''}</span>
       <button class="refresh-btn" style="margin-left:6px" onclick="bwtsLogTab.goTask('${esc(t.id)}')">업무 탭에서 보기</button></div>
       <ul style="margin-top:4px">${acts}</ul></div>`;
@@ -272,7 +269,7 @@ function goTask(id) {
   if (t) go('work', { q: `${t.ship_code || ''} ${t.title || ''}`.trim() });
 }
 
-// ✉ 본선 메일을 쓰면 열린 후처리 업무에 기록 + 대기→확인
+// 본선 메일을 쓰면 열린 후처리 업무에 기록 + 대기→확인
 async function logMailAction(r) {
   const t = fuOpen(r.ship_code).filter(x => FU_LOG.includes(x.origin))
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0];
@@ -315,7 +312,7 @@ async function renderDetail() {
     ? `<div class="bl-sec"><h4>판독 무결성 검사 (${esc(r.integrity.hits.join(', '))})</h4><ul>${(r.integrity.detail || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
   const review = r.review_status !== 'auto'
     ? `<div class="bl-sec bl-review"><h4>검토 결과 — ${esc(r.review_status)}${r.final_grade ? ' → <b>' + esc(r.final_grade) + '</b>' : ''}</h4>
-       ${r.review_status === 'escalated' ? '<div style="color:#b91c1c;font-weight:600;margin-bottom:4px">🚩 자동 재검토 실패 — 사람 확인 필요. 「재분석」을 누르면 다시 시도한다</div>' : ''}
+       ${r.review_status === 'escalated' ? '<div style="color:#b91c1c;font-weight:600;margin-bottom:4px">⚑ 자동 재검토 실패 — 사람 확인 필요. 「재분석」을 누르면 다시 시도한다</div>' : ''}
        <div>${esc(r.review_note || '')}</div><div class="muted" style="font-size:11px">${esc(r.reviewed_by || '')} ${r.reviewed_at ? esc(r.reviewed_at.slice(0, 16).replace('T', ' ')) : ''}</div></div>` : '';
   box.innerHTML = `
   <div class="bl-head">
@@ -326,12 +323,12 @@ async function renderDetail() {
     <span class="muted" style="font-size:11px">분석 ${esc((r.analyzed_at || '').slice(0, 16).replace('T', ' '))}</span>
     <div class="spacer"></div>
     <button class="add-btn" onclick="bwtsLogTab.issueMail('ko')"
-      title="이 달 등급 사유로 본선에 확인 요청 메일">✉ 본선 메일</button>
+      title="이 달 등급 사유로 본선에 확인 요청 메일">본선 메일</button>
     <button class="add-btn" onclick="bwtsLogTab.issueMail('ko_en')"
-      title="한글+영문 병기">✉ 한/영</button>
+      title="한글+영문 병기">한/영</button>
     <button class="refresh-btn" onclick="bwtsLogTab.reanalyze()"
-      title="이 선박·월만 다시 분석 — 로컬 Claude Code 가 열린다">🔄 재분석</button>
-    <button class="add-btn" onclick="bwtsLogTab.requestReview()">❓ 재검토 요청</button>
+      title="이 선박·월만 다시 분석 — 로컬 Claude Code 가 열린다">재분석</button>
+    <button class="add-btn" onclick="bwtsLogTab.requestReview()">? 재검토 요청</button>
     <button class="refresh-btn" onclick="bwtsLogTab.override()">✎ 등급 수정</button>
     <button class="refresh-btn" onclick="bwtsLogTab.close()">✕</button>
   </div>
@@ -366,7 +363,7 @@ async function renderDetail() {
   let guideHtml = '';
   try {
     const gd = buildGuidance(r, sess);
-    guideHtml = `<div class="bl-sec" style="border-left:3px solid #2563eb;margin-bottom:8px"><h4>본선 점검 지침 <span class="muted" style="font-weight:400;font-size:11px">— ✉ 본선 메일에 그대로 들어감</span></h4>` +
+    guideHtml = `<div class="bl-sec" style="border-left:3px solid #2563eb;margin-bottom:8px"><h4>본선 점검 지침 <span class="muted" style="font-weight:400;font-size:11px">— 본선 메일에 그대로 들어감</span></h4>` +
       `<div style="font-weight:600;margin:2px 0 6px">${esc(gd.verdict)}</div>` +
       (gd.findings.length ? `<ul style="margin:0 0 6px 16px">${gd.findings.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '') +
       (gd.actions.length ? `<ol style="margin:0 0 0 16px">${gd.actions.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : '<div class="muted">점검 지침 없음 — 정상</div>') + '</div>';
@@ -464,13 +461,13 @@ function chatterList() {
     + `<option value="detail"${CH.view === 'detail' ? ' selected' : ''}>월별 상세</option>`
     + `<option value="ship"${CH.view === 'ship' ? ' selected' : ''}>선박별 요약</option></select>`
     + `<div class="spacer"></div>`
-    + `<button class="refresh-btn" onclick="bwtsLogTab.copyChatter()">📋 표 복사</button>`
-    + `<button class="refresh-btn" onclick="bwtsLogTab.copyChatterMail()">📄 전체 텍스트</button>`
+    + `<button class="refresh-btn" onclick="bwtsLogTab.copyChatter()">표 복사</button>`
+    + `<button class="refresh-btn" onclick="bwtsLogTab.copyChatterMail()">전체 텍스트</button>`
     + `<button class="add-btn" onclick="bwtsLogTab.chatterMailSelected('ko')"`
     + ` title="체크한 선박 전부를 받는 사람으로 한 통 작성 — 한글">`
-    + `✉ 선박 메일${CH.picked.size ? ' (' + CH.picked.size + '척)' : ''}</button>`
+    + `선박 메일${CH.picked.size ? ' (' + CH.picked.size + '척)' : ''}</button>`
     + `<button class="add-btn" onclick="bwtsLogTab.chatterMailSelected('ko_en')"`
-    + ` title="같은 메일을 한글+영문으로">✉ 한/영</button>`
+    + ` title="같은 메일을 한글+영문으로">한/영</button>`
     + `<button class="refresh-btn" onclick="bwtsLogTab.close()">✕</button></div>`;
 
   const box = $('blDetail');
@@ -498,7 +495,7 @@ function chatterList() {
       + `<td>${esc(s.last)}</td><td>${esc(s.lastGrade)}</td>`
       + `<td><button class="refresh-btn" style="padding:2px 8px"`
       + ` onclick="event.stopPropagation();bwtsLogTab.chatterMail('${esc(s.code)}')"`
-      + ` title="${esc(vesselMail(s.code))}로 메일 작성">✉ 메일</button></td></tr>`).join('');
+      + ` title="${esc(vesselMail(s.code))}로 메일 작성">메일</button></td></tr>`).join('');
     const allPicked = ships.length && ships.every(c => CH.picked.has(c));
     table = `<table class="cal-table"><thead><tr>`
       + `<th><input type="checkbox"${allPicked ? ' checked' : ''}`
@@ -524,7 +521,7 @@ function chatterList() {
         + `<td>${esc(disp(r))}</td>`
         + `<td><button class="refresh-btn" style="padding:2px 8px"`
         + ` onclick="event.stopPropagation();bwtsLogTab.chatterMail('${esc(r.ship_code)}')"`
-        + ` title="${esc(vesselMail(r.ship_code))}로 메일 작성">✉</button></td></tr>`;
+        + ` title="${esc(vesselMail(r.ship_code))}로 메일 작성">메일</button></td></tr>`;
     }).join('');
     const shipsInView = [...new Set(items.map(i => i.r.ship_code))];
     const allPickedD = shipsInView.length && shipsInView.every(c => CH.picked.has(c));
@@ -919,7 +916,7 @@ const latestPeriod = () => {
 // 새로 도착한 로그만 분석 — PC 의 pipelines/bwts_log/run_pending.py (Claude 안 씀).
 // 끝나면 새로고침해서 결과 확인.
 function recheck() {
-  toast('수신분 분석 시작 — PC 창에서 진행 확인, 끝나면 🔄 새로고침');
+  toast('수신분 분석 시작 — PC 창에서 진행 확인, 끝나면 새로고침');
   location.href = 'kmtcfolder:bwts-run';
 }
 
@@ -953,8 +950,8 @@ function missingPanel() {
     + `<table class="cal-table"><thead><tr><th>코드</th><th>선박</th><th>메이커</th>`
     + `<th>요청 자료</th></tr></thead><tbody>${rows}</tbody></table>`
     + `<div style="margin-top:10px;display:flex;gap:6px">`
-    + `<button class="add-btn" onclick="bwtsLogTab.missingMail('ko')">✉ 한글로 작성</button>`
-    + `<button class="add-btn" onclick="bwtsLogTab.missingMail('ko_en')">✉ 한글+영문으로 작성</button>`
+    + `<button class="add-btn" onclick="bwtsLogTab.missingMail('ko')">한글로 작성</button>`
+    + `<button class="add-btn" onclick="bwtsLogTab.missingMail('ko_en')">한글+영문으로 작성</button>`
     + `</div>`;
   box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
@@ -987,11 +984,11 @@ async function reanalyze() {
   if (!selected) return;
   const r = ROWS.find(x => x.ship_code === selected.ship_code && x.period === selected.period);
   if (!r) return;
-  // 🚩 건은 auto 로 되돌려야 재검토 루프가 다시 집는다 (list 는 auto 만 본다)
+  // ⚑ 건은 auto 로 되돌려야 재검토 루프가 다시 집는다 (list 는 auto 만 본다)
   if (r.review_status === 'escalated') {
     const patch = { review_status: 'auto', review_note: null, reviewed_by: null, reviewed_at: null };
     if (!await dbSave(sb.from('bwts_log_analysis').update(patch)
-      .eq('ship_code', r.ship_code).eq('period', r.period), '🚩 해제 — 재분석 대상으로 복귀')) return;
+      .eq('ship_code', r.ship_code).eq('period', r.period), '⚑ 해제 — 재분석 대상으로 복귀')) return;
     Object.assign(r, patch);
     renderAll();
   }

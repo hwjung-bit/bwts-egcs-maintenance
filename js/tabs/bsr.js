@@ -1,4 +1,4 @@
-// ⛽ BSR — 본선 BUNKER SOUNDING 편차·비중 분석.
+// BSR — 본선 BUNKER SOUNDING 편차·비중 분석.
 //
 // 대시보드 자체는 로컬 파이프라인(D:\CLAUDE CODE\(제작중) 본선 BUNKER SOUNDING 분석)이
 // 매주 화 14:30 빌드해 archive/bsr/ 로 publish 한다 (scripts/publish_static.py).
@@ -16,14 +16,13 @@ const URL = 'archive/bsr/index.html';
 function mount(root) {
   root.innerHTML = `
     <div class="filters" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <b>⛽ BSR 분석</b>
+      <b>BSR 분석</b>
       <span class="muted" id="bsrStamp" style="font-size:12px"></span>
       <div style="flex:1"></div>
       <button class="refresh-btn" id="bsrRun"
         title="새로 들어온 BSR만 읽어 대시보드 재생성·게시 (Claude 안 씀) — kmtcfolder 등록된 PC에서만 작동">▶ 지금 분석</button>
-      <button class="refresh-btn" id="bsrReload">🔄 새로고침</button>
-      <a href="${URL}" target="_blank" rel="noopener"
-        style="text-decoration:none;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:5px 14px;font-size:12px;font-weight:600;color:#c2410c">↗ 새 창</a>
+      <button class="refresh-btn" id="bsrReload">새로고침</button>
+      <a href="${URL}" target="_blank" rel="noopener" class="btn">↗ 새 창</a>
     </div>
     <iframe id="bsrFrame" title="BSR 대시보드"
       style="width:100%;height:calc(100vh - 170px);min-height:600px;border:1px solid #e2e8f0;border-radius:8px;background:#fff"></iframe>
@@ -35,7 +34,7 @@ function mount(root) {
 
 // PC 가 sync→scan→build→publish (새 파일만 파싱). 게시 후 Pages 반영 1~2분.
 function run() {
-  toast('BSR 분석 시작 — PC 창에서 진행 확인, 끝나고 1~2분 뒤 🔄 새로고침');
+  toast('BSR 분석 시작 — PC 창에서 진행 확인, 끝나고 1~2분 뒤 새로고침');
   location.href = 'kmtcfolder:bsr-run';
 }
 

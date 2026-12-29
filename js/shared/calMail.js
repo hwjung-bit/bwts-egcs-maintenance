@@ -1,4 +1,4 @@
-// ✉ 리포트 메일 — 지금 화면의 검교정 판정(만료·임박)으로 메일 본문을 만들어
+// 리포트 메일 — 지금 화면의 검교정 판정(만료·임박)으로 메일 본문을 만들어
 // 내 Gmail 임시보관함에 넣는다 (gmailDraft, gmail.compose 권한). 보내기는 사람이.
 // 매주 월요일 08:00 자동 메일(scripts/weekly_cal_alert.py)은 그대로 따로 돈다.
 // (예전엔 GitHub Actions 페이지를 열어 수동 실행하게 했는데, 눌렀을 때 GitHub 가 떠서 혼란 → 교체)
@@ -78,7 +78,7 @@ function draft(ev) {
 export function calMailLink(style) {
   preloadGmail();
   return `<a href="#" onclick="calMail.draft(event)" title="${esc(TITLE)}" ` +
-    `style="${style || 'text-decoration:none;background:#eff6ff;border:1px solid #93c5fd;border-radius:8px;padding:5px 12px;font-size:12px;font-weight:600;color:#1d4ed8'}">✉ 리포트 메일</a>`;
+    `${style ? `style="${style}"` : 'class="btn"'}>리포트 메일</a>`;
 }
 
 window.calMail = { draft, build };

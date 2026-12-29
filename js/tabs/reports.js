@@ -1,4 +1,4 @@
-// 📑 서비스 리포트 — maker service report ledger (service_reports, sql/035).
+// 서비스 리포트 — maker service report ledger (service_reports, sql/035).
 //
 // Rows come from scripts/sr_import.py (Gmail → Supabase, daily 07:00):
 // one row per (mail thread, ship). Visit dates / work type / summary are
@@ -39,12 +39,12 @@ function mount(root) {
   <div class="stats" id="srStats"></div>
   <div class="filters">
     <select id="srView">${['list', 'ships'].map(v =>
-      `<option value="${v}"${F.view === v ? ' selected' : ''}>${v === 'list' ? '📑 목록' : '🚢 선박별 집계'}</option>`).join('')}</select>
+      `<option value="${v}"${F.view === v ? ' selected' : ''}>${v === 'list' ? '목록' : '선박별 집계'}</option>`).join('')}</select>
     <select id="srYear"><option value="">전체 년도</option>${opts(YEARS, F.year)}</select>
     <select id="srSys"><option value="">전체 장비</option>${opts(['BWTS', 'EGCS'], F.system)}</select>
     <select id="srShip"></select>
     <select id="srType"><option value="">전체 구분</option>${opts(WORK_TYPES, F.type)}</select>
-    <input type="text" id="srSearch" placeholder="🔍 검색 — 제목·본문·첨부·업체" value="${esc(F.q)}">
+    <input type="text" id="srSearch" placeholder="검색 — 제목·본문·첨부·업체" value="${esc(F.q)}">
     <label style="font-size:12px;color:#64748b;display:flex;align-items:center;gap:4px;cursor:pointer">
       <input type="checkbox" id="srExcl"${F.showExcluded ? ' checked' : ''}> 제외 건 보기</label>
     <span class="count" id="srCnt"></span>
@@ -112,14 +112,14 @@ function closePanel() {
     `<td><b>${esc(t.ship_code)}</b> <span class="pill pill-${t.system === 'BWTS' ? 'bwts' : 'egcs'}">${esc(t.system)}</span></td>` +
     `<td style="white-space:nowrap">${esc(t.date)}</td>` +
     `<td><span class="status-select st-${esc(t.status)}" style="padding:1px 6px;background-image:none">${esc(t.status || '')}</span> ${esc(repairLabel(t))}</td>` +
-    `<td style="white-space:nowrap">${esc(kstDay(sr.mail_at))}${sr.repair_id === t.id ? ' 🔗' : ''}</td>` +
+    `<td style="white-space:nowrap">${esc(kstDay(sr.mail_at))}${sr.repair_id === t.id ? ' (연결)' : ''}</td>` +
     `<td>${esc(sr.summary || sr.subject)}</td>` +
     `<td style="white-space:nowrap"><button class="add-btn" style="padding:3px 10px;font-size:12px" ` +
-      `onclick="srTab.closeRepair('${esc(t.id)}','${esc(sr.id)}',this)" title="수리건 완료 (완료일 ${esc(SR_END(sr))}) + 리포트 연결">✅ 완료</button></td>` +
+      `onclick="srTab.closeRepair('${esc(t.id)}','${esc(sr.id)}',this)" title="수리건 완료 (완료일 ${esc(SR_END(sr))}) + 리포트 연결">✓ 완료</button></td>` +
     '</tr>').join('');
   return `<div style="border:1px solid #fcd34d;background:#fffbeb;border-radius:8px;padding:10px 12px;margin-bottom:14px">
-    <div style="font-weight:600;margin-bottom:6px">🔔 리포트 받은 미완료 수리건 ${list.length}건
-      <span class="muted" style="font-weight:400;font-size:12px">— 등록 후 같은 선박·장비 리포트가 온 건. 클리어면 ✅ (완료일 = 방선일, 없으면 리포트 메일일)</span></div>
+    <div style="font-weight:600;margin-bottom:6px">리포트 받은 미완료 수리건 ${list.length}건
+      <span class="muted" style="font-weight:400;font-size:12px">— 등록 후 같은 선박·장비 리포트가 온 건. 클리어면 ✓ (완료일 = 방선일, 없으면 리포트 메일일)</span></div>
     <table style="width:100%;background:#fff"><thead><tr><th style="width:110px">선박</th><th style="width:96px">수리 등록</th><th>수리건</th>
       <th style="width:110px">리포트</th><th>리포트 내용</th><th style="width:80px"></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
@@ -162,19 +162,19 @@ function listTable(rows) {
       cell('visit_start', r.visit_start) + cell('visit_end', r.visit_end) +
       cell('summary', r.summary, 'white-space:normal;word-break:break-word') +
       `<td style="white-space:nowrap;font-size:11px;color:#64748b" title="${esc(r.sender || '')}">${esc(r.vendor || '')}</td>` +
-      `<td style="text-align:center;white-space:nowrap">${atts.length}${r.mail_count > 1 ? `<span class="muted" style="font-size:10px" title="묶인 메일 수"> /✉${r.mail_count}</span>` : ''}</td>` +
+      `<td style="text-align:center;white-space:nowrap">${atts.length}${r.mail_count > 1 ? `<span class="muted" style="font-size:10px" title="묶인 메일 수"> /메일 ${r.mail_count}</span>` : ''}</td>` +
       `<td class="edit-cell" style="font-size:12px;white-space:normal" onclick="srTab.pickRepair('${id}',this)">` +
         (rep ? `<span class="status-select st-${esc(rep.status)}" style="padding:1px 6px;background-image:none">${esc(rep.status || '')}</span> ${esc(repairLabel(rep))}` : '<span class="muted">＋ 연결</span>') + '</td>' +
       `<td style="white-space:nowrap">` +
-        `<a href="https://mail.google.com/mail/u/0/#all/${esc(r.thread_id)}" target="_blank" rel="noopener" title="메일 스레드">✉</a> ` +
-        (fold ? `<a href="${esc(fold.url)}" target="_blank" rel="noopener" title="${esc(fold.name)}">📁</a>` : '<span class="muted" title="Drive 폴더 색인 없음 (06:30 색인 후 표시)">·</span>') +
+        `<a href="https://mail.google.com/mail/u/0/#all/${esc(r.thread_id)}" target="_blank" rel="noopener" title="메일 스레드">메일</a> ` +
+        (fold ? `<a href="${esc(fold.url)}" target="_blank" rel="noopener" title="${esc(fold.name)}">폴더</a>` : '<span class="muted" title="Drive 폴더 색인 없음 (06:30 색인 후 표시)">·</span>') +
         ` <button onclick="srTab.set('${id}','excluded',${!r.excluded})" title="${r.excluded ? '제외 해제' : '서비스 리포트 아님 — 목록에서 제외'}" style="background:none;border:none;cursor:pointer;font-size:12px">${r.excluded ? '↩' : '✕'}</button></td>` +
       '</tr>';
     if (!OPEN.has(r.id)) return tr;
     return tr + `<tr><td colspan="11" style="background:#f8fafc;font-size:12px">` +
       `<div style="margin-bottom:6px"><b>${esc(r.subject)}</b> <span class="muted">— ${esc(r.sender || '')}</span></div>` +
       `<div style="white-space:pre-wrap;max-height:260px;overflow:auto;color:#334155">${esc((r.body || '').trim())}</div>` +
-      `<div style="margin-top:6px">${atts.map(a => `📎 ${esc(a.name)}`).join(' &nbsp; ')}</div>` +
+      `<div style="margin-top:6px">${atts.map(a => `${esc(a.name)}`).join(' &nbsp; ')}</div>` +
       (rep ? `<div style="margin-top:6px"><a href="javascript:void 0" onclick="srTab.openRepair('${esc(rep.id)}')">→ EGCS·BWTS 이력에서 수리건 보기</a></div>` : '') +
       '</td></tr>';
   }).join('');
@@ -210,7 +210,7 @@ function shipSummary(rows) {
   }));
   if (!out.length) return '<div class="muted" style="padding:24px">해당 건 없음</div>';
   return `<div class="muted" style="font-size:12px;margin-bottom:8px">${esc(year)}년 기준 · 가동률은
-    <a href="https://dashboard.kmtcdash.com/" target="_blank" rel="noopener">공무팀 대시보드</a> 🌿 환경파트 (고장기록 기준)</div>` +
+    <a href="https://dashboard.kmtcdash.com/" target="_blank" rel="noopener">공무팀 대시보드</a> 환경파트 (고장기록 기준)</div>` +
     '<table style="width:auto"><thead><tr><th>선박</th><th>장비</th><th>리포트</th><th>수리</th><th>검교정</th><th>정기점검</th>' +
     '<th>기타</th><th>마지막 방선</th><th>수리건</th></tr></thead><tbody>' +
     out.join('') + '</tbody></table>';

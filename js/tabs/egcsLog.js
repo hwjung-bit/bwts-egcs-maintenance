@@ -82,7 +82,7 @@ function mount(root) {
   <div class="filters">
     <select id="elYear"></select>
     <select id="elFilter" title="판정으로 걸러보기"></select>
-    <button class="refresh-btn" id="elReload">🔄 새로고침</button>
+    <button class="refresh-btn" id="elReload">새로고침</button>
     <span class="count" id="elCnt"></span>
   </div>
   <div class="wrap">

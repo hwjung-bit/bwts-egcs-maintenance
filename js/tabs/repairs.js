@@ -1,4 +1,4 @@
-// 🔧 수리이력 — repairs table, stage cards, manual entry, Drive folder links.
+// 수리이력 — repairs table, stage cards, manual entry, Drive folder links.
 import { S } from '../core/state.js';
 import { matchQuery } from '../shared/search.js';
 import { sb, dbSave } from '../core/supabase.js';
@@ -20,7 +20,7 @@ function ensureModal() {
   d.id = 'repairAdd';
   d.innerHTML = `
   <div class="box">
-    <h3>🔧 EGCS·BWTS 이력 직접 등록 <span style="font-weight:400;color:#94a3b8;font-size:11px">— 카톡·전화 등 메일 없이 처리된 건</span></h3>
+    <h3>EGCS·BWTS 이력 직접 등록 <span style="font-weight:400;color:#94a3b8;font-size:11px">— 카톡·전화 등 메일 없이 처리된 건</span></h3>
     <div class="row">
       <label>일자<input id="raDate" type="date"></label>
       <label>선박<input id="raShip" list="dlShips" placeholder="입력 또는 선택" maxlength="3" style="text-transform:uppercase" autocomplete="off"></label>
@@ -53,10 +53,10 @@ function mount(root) {
     <select id="rfSys"><option value="">전체 시스템</option>${opts(['BWTS', 'EGCS'], F.system)}</select>
     <select id="rfShip"><option value="">전체 선박</option></select>
     <select id="rfStage"><option value="">전체 상태</option>${opts(STATUS_LIST, F.stage)}</select>
-    <input type="text" id="rfSearch" placeholder="🔍 검색 — 띄어쓰기로 겹치기 (예: KMU CEMS)" title="선박·장비·증상·조치·메일제목·부품·단계·날짜 전부 검색. 검색 중엔 완료 건도 보임" value="${esc(F.q)}">
+    <input type="text" id="rfSearch" placeholder="검색 — 띄어쓰기로 겹치기 (예: KMU CEMS)" title="선박·장비·증상·조치·메일제목·부품·단계·날짜 전부 검색. 검색 중엔 완료 건도 보임" value="${esc(F.q)}">
     <label style="font-size:12px;color:#64748b;display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="rfHideDone"${F.hideDone ? ' checked' : ''}> 완료 숨기기</label>
-    <button class="add-btn" id="raOpen" title="메일 없이 카톡·전화 등으로 처리된 건 등록">➕ 직접 등록</button>
-    <button class="add-btn" id="fileSaveOpen" style="background:#059669;border-color:#059669" title="파일 + 한 줄 정보 → Drive 작업폴더 자동 생성·저장">📥 파일 저장</button>
+    <button class="add-btn" id="raOpen" title="메일 없이 카톡·전화 등으로 처리된 건 등록">직접 등록</button>
+    <button class="btn" id="fileSaveOpen" title="파일 + 한 줄 정보 → Drive 작업폴더 자동 생성·저장">파일 저장</button>
     <span class="count" id="repairCnt"></span>
   </div>
   <div class="wrap" id="repairsRoot"></div>`;
@@ -146,26 +146,26 @@ function renderRows() {
     const eid = esc(r.id);
     const org = r.origin && r.origin !== '메일' ? r.origin : '';
     const mailCell = r.email_link
-      ? `<a href="${esc(r.email_link)}" target="_blank" style="font-size:11px;text-decoration:none;display:block;max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.email_subject || '메일 열기')}">📧 ${esc((r.email_subject || '').slice(0, 30))}</a>`
+      ? `<a href="${esc(r.email_link)}" target="_blank" style="font-size:11px;text-decoration:none;display:block;max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.email_subject || '메일 열기')}">${esc((r.email_subject || '').slice(0, 30))}</a>`
       : (org
-        ? `<span class="origin-badge" title="메일 없이 ${esc(org)}(으)로 접수된 건">${ORIGIN_ICON[org] || '📝'} ${esc(org)}</span>`
+        ? `<span class="origin-badge" title="메일 없이 ${esc(org)}(으)로 접수된 건">${esc(org)}</span>`
         : '<span class="muted" style="font-size:11px">—</span>');
     const fold = findDriveFolder(r);
     // file_url 이 작업폴더 링크면 그게 정답 (병합·직접 지정) — 선박 폴더로 오해하지 않게
     const linked = !fold && /\/folders\//.test(r.file_url || '') ? r.file_url : '';
     const shipUrl = fold || linked ? '' : shipFolderUrl(r);
     const foldCell = fold
-      ? `<a class="fold-link" href="${esc(fold.url)}" target="_blank" title="${esc(fold.name)}">📁 폴더</a>`
-      : (linked ? `<a class="fold-link" href="${esc(linked)}" target="_blank" title="연결된 작업폴더">📁 폴더</a>`
-        : (shipUrl ? `<a class="fold-link ship" href="${esc(shipUrl)}" target="_blank" title="매칭 폴더 없음 — 선박 폴더 열기">📁 선박</a>` : ''));
+      ? `<a class="fold-link" href="${esc(fold.url)}" target="_blank" title="${esc(fold.name)}">폴더</a>`
+      : (linked ? `<a class="fold-link" href="${esc(linked)}" target="_blank" title="연결된 작업폴더">폴더</a>`
+        : (shipUrl ? `<a class="fold-link ship" href="${esc(shipUrl)}" target="_blank" title="매칭 폴더 없음 — 선박 폴더 열기">선박 폴더</a>` : ''));
     const atts = repairAtts(r);
     const attCell = atts.length
-      ? `<button class="att-badge" onclick="driveUi.showAtts('${eid}',event)" title="첨부 목록">📄 ${atts.length}</button>` : '';
+      ? `<button class="att-badge" onclick="driveUi.showAtts('${eid}',event)" title="첨부 목록">첨부 ${atts.length}</button>` : '';
     // 긴급도: 클릭으로 '상' 토글. (업무대장 이관 후 이 앱이 주인 — WL_ 예외 없음)
     const urg = r.urgency === '상';
     const urgBtn = `<span onclick="repairsTab.toggleUrgent('${eid}')" ` +
-      `style="cursor:pointer;font-size:12px;margin-right:2px;opacity:${urg ? 1 : .25}" ` +
-      `title="${urg ? '긴급 상 — 클릭하여 해제' : '클릭 → 긴급 상'}">🔥</span>`;
+      `class="urg-toggle${urg ? ' on' : ''}" ` +
+      `title="${urg ? '긴급 상 — 클릭하여 해제' : '클릭 → 긴급 상'}">긴급</span>`;
     return `<tr data-id="${eid}"${r.id === FOCUS ? ' class="flash"' : ''}>` +
       `<td style="white-space:nowrap">${esc(r.date || '—')}</td>` +
       `<td style="white-space:nowrap">${urgBtn}${esc(r.ship_code || '—')}</td>` +
@@ -177,16 +177,16 @@ function renderRows() {
       longCell(eid, 'symptom', r.symptom || r.title) +
       longCell(eid, 'action', r.action || r.last_action) +
       `<td style="white-space:nowrap">${foldCell}${attCell}` +
-        `<button onclick="repairsTab.editFileUrl('${eid}')" style="background:none;border:none;cursor:pointer;font-size:11px;color:#94a3b8" title="Drive 링크 지정/변경">🔗</button>` +
-        `<button onclick="repairsTab.openUpload('${eid}')" style="background:none;border:none;cursor:pointer;font-size:12px;color:#2563eb" title="파일 업로드 → Drive 작업폴더 (서비스리포트 등)">⬆</button>` +
-        (PENDING[r.id] ? `<span class="up-badge" title="Drive 로 옮기는 중 (5분 내)">⏳${PENDING[r.id]}</span>` : '') +
+        `<button onclick="repairsTab.editFileUrl('${eid}')" style="background:none;border:none;cursor:pointer;font-size:11px;color:#94a3b8" title="Drive 링크 지정/변경">링크</button>` +
+        `<button onclick="repairsTab.openUpload('${eid}')" style="background:none;border:none;cursor:pointer;font-size:12px;color:#2563eb" title="파일 업로드 → Drive 작업폴더 (서비스리포트 등)">올리기</button>` +
+        (PENDING[r.id] ? `<span class="up-badge" title="Drive 로 옮기는 중 (5분 내)">대기 ${PENDING[r.id]}</span>` : '') +
       '</td>' +
       `<td style="text-align:center"><button onclick="repairsTab.deleteRepair('${eid}')" style="background:none;border:none;color:#ef4444;cursor:pointer;font-size:14px" title="삭제">✕</button></td></tr>`;
   }).join('');
   $('repairsRoot').innerHTML =
     // table-layout:fixed — 고정 폭 칸은 헤더 폭 그대로, 증상·조치만 남는 폭을 나눠 쓴다
-    '<table style="table-layout:fixed"><thead><tr><th style="width:80px">일자</th><th style="width:56px">선박</th><th style="width:56px">시스템</th><th style="width:80px">장비</th><th style="width:100px">상태</th><th style="width:110px">메일</th><th>증상</th><th>조치</th><th style="width:110px">파일</th><th style="width:30px"></th></tr></thead><tbody>' + rows + '</tbody></table>' +
-    '<div style="margin-top:8px;color:#94a3b8;font-size:11px">셀 클릭 → 수정 · 📧 → 원본 메일 · 💬 → 메일 없이 접수(카톡 등) · 📁 → Drive 폴더 · 📄 → 첨부 목록 · 🔗 → 선박 폴더 링크 변경</div>';
+    '<table style="table-layout:fixed"><thead><tr><th style="width:80px">일자</th><th style="width:88px">선박</th><th style="width:56px">시스템</th><th style="width:80px">장비</th><th style="width:100px">상태</th><th style="width:110px">메일</th><th>증상</th><th>조치</th><th style="width:210px">파일</th><th style="width:30px"></th></tr></thead><tbody>' + rows + '</tbody></table>' +
+    '<div style="margin-top:8px;color:#94a3b8;font-size:11px">셀 클릭 → 수정 · 선박 앞 긴급 → 긴급 지정·해제 · 링크 → 폴더 링크 변경</div>';
 }
 
 /* 증상·조치 — 길면 첫 줄만 보이고 ▾ 로 펼친다. 본문 클릭은 기존대로 수정. */
@@ -349,7 +349,7 @@ function ensureUploadModal() {
   d.id = 'repairUpload';
   d.innerHTML = `
   <div class="box">
-    <h3 id="ruHead">⬆ 파일 업로드 <span id="ruTitle" style="font-weight:400;color:#94a3b8;font-size:11px"></span></h3>
+    <h3 id="ruHead">파일 업로드 <span id="ruTitle" style="font-weight:400;color:#94a3b8;font-size:11px"></span></h3>
     <div id="ruMeta">
       <div class="row">
         <label>날짜<input id="ruDate" type="date"></label>
@@ -366,7 +366,7 @@ function ensureUploadModal() {
     <div id="ruDrop" class="dropzone">여기에 파일을 <b>드래그</b>하거나 클릭해서 선택 (여러 개 가능, 50MB 이하)<input id="ruFiles" type="file" multiple style="display:none"></div>
     <div class="up-list" id="ruList"></div>
     <label>조치 내용 / 메모 (선택 — 이력 '조치'에 날짜와 함께 추가됨)<textarea id="ruNote" placeholder="예: 테크로스 방선 점검 완료, TRO 센서 교체. 서비스리포트 첨부"></textarea></label>
-    <div style="font-size:11px;color:#94a3b8">저장 위치: Drive › 시스템 › 선박 › "날짜 제목" 작업폴더 (없으면 자동 생성). 5분 내 📄 첨부 목록에 링크가 생깁니다.</div>
+    <div style="font-size:11px;color:#94a3b8">저장 위치: Drive › 시스템 › 선박 › "날짜 제목" 작업폴더 (없으면 자동 생성). 5분 내 첨부 목록에 링크가 생깁니다.</div>
     <div class="btns">
       <button id="ruCancel">취소</button>
       <button class="pri" id="ruSave">업로드</button>
@@ -419,12 +419,12 @@ function openUpload(id) {
   if (r) {
     // 기존 수리 건에 첨부
     $('ruMeta').style.display = 'none';
-    $('ruHead').firstChild.textContent = '⬆ 파일 업로드 ';
+    $('ruHead').firstChild.textContent = '파일 업로드 ';
     $('ruTitle').textContent = `— ${r.ship_code} ${r.system} ${r.date || ''} ${(r.symptom || r.email_subject || '').slice(0, 40)}`;
   } else {
     // 신규: 정보 한 줄 + 파일 → 폴더·파일명 자동, 수리이력 1건 자동 등록
     $('ruMeta').style.display = '';
-    $('ruHead').firstChild.textContent = '📥 파일 저장 ';
+    $('ruHead').firstChild.textContent = '파일 저장 ';
     $('ruTitle').textContent = '— 날짜·선박·시스템·장비·내용으로 폴더/파일명 자동 생성';
     ensureDatalists();
     $('ruStage').innerHTML = STATUS_LIST.map(st => `<option${st === '완료' ? ' selected' : ''}>${st}</option>`).join('');

@@ -21,18 +21,18 @@ export const ROUTER_BUILD = BUILD;
 // keeps its own #hash, so old links (#bwtsLog, #egcsCal ...) keep working.
 // 📧 메일대장 탭은 2026-09-18 제거, 🛰 관제 탭은 2026-12-14 제거(watch.js 는 보존).
 export const GROUPS = [
-  { key: 'home',    label: '🏠 종합',          subs: [{ id: 'home' }] },
-  { key: 'work',    label: '📋 업무',          subs: [{ id: 'work' }] },
+  { key: 'home',    label: '종합',          subs: [{ id: 'home' }] },
+  { key: 'work',    label: '업무',          subs: [{ id: 'work' }] },
   // 📊 현황 탭은 2026-12-21 삭제 — 운용현황·가동률은 공무팀 대시보드 하나로 (상태는 status_sync 자동)
-  { key: 'equip',   label: '🔧 EGCS·BWTS 이력', subs: [{ id: 'repairs' }] },
-  { key: 'reports', label: '📑 서비스 리포트', subs: [{ id: 'reports' }] },
-  { key: 'logs',    label: '🧪 로그 분석',     subs: [{ id: 'bwtsLog', label: 'BWTS' },
+  { key: 'equip',   label: 'EGCS·BWTS 이력', subs: [{ id: 'repairs' }] },
+  { key: 'reports', label: '서비스 리포트', subs: [{ id: 'reports' }] },
+  { key: 'logs',    label: '로그 분석',     subs: [{ id: 'bwtsLog', label: 'BWTS' },
                                                    { id: 'egcsLog', label: 'EGCS' },
-                                                   { id: 'bsr', label: '⛽ BSR' }] },
-  { key: 'cal',     label: '🔬 검교정',        subs: [{ id: 'bwtsCal', label: 'BWTS' },
+                                                   { id: 'bsr', label: 'BSR' }] },
+  { key: 'cal',     label: '검교정',        subs: [{ id: 'bwtsCal', label: 'BWTS' },
                                                    { id: 'egcsCal', label: 'EGCS' }] },
-  { key: 'ships',   label: '🚢 선박관리',      subs: [{ id: 'ships' }] },
-  { key: 'links',   label: '📎 바로가기',      subs: [{ id: 'links' }] },
+  { key: 'ships',   label: '선박관리',      subs: [{ id: 'ships' }] },
+  { key: 'links',   label: '바로가기',      subs: [{ id: 'links' }] },
 ];
 export const TABS = GROUPS.flatMap(g => g.subs.map(t => ({ ...t, group: g.key })));
 const lastSub = {};          // group key → last opened sub id
@@ -41,6 +41,8 @@ const groupOf = id => GROUPS.find(g => g.subs.some(t => t.id === id));
 const mods = {};            // id → module default export, or Error
 let active = null;          // { id, mod, root, mounted }
 let V = 'dev';
+let rz = 0;
+const USES_LATE = ['work', 'repairs', 'reports', 'bwtsLog'];   // 조치이력·리포트·폴더를 쓰는 탭
 
 export function initRouter(version) {
   V = version || 'dev';
@@ -51,7 +53,12 @@ export function initRouter(version) {
     const g = GROUPS.find(x => x.key === el.dataset.group);
     el.onclick = () => switchTab(lastSub[g.key] || g.subs[0].id);
   });
-  document.addEventListener('data:loaded', () => refresh());
+  // Step 2 of loadData only matters to tabs that read those tables
+  document.addEventListener('data:loaded', e => {
+    const late = e.detail && e.detail.phase === 2 && !e.detail.error;
+    if (!late || (active && USES_LATE.includes(active.id))) refresh();
+  });
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(fixStickyHeaders, 120); });
   const first = (location.hash || '').replace('#', '');
   switchTab(TABS.some(t => t.id === first) ? first : 'home');
 }
@@ -92,6 +99,7 @@ export async function switchTab(id, params) {
   document.querySelectorAll('#mainTabs .tab').forEach(el =>
     el.classList.toggle('active', !!g && el.dataset.group === g.key));
   renderSubBar(g, id);
+  $('view').dataset.tab = id;
   if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
 
   const root = $('view');
@@ -104,6 +112,7 @@ export async function switchTab(id, params) {
     active = { id, mod: null, root, mounted: false };
     return;
   }
+  if (active && active.id !== id) window.scrollTo(0, 0);
   active = { id, mod, root, mounted: false };
   if (params && mod.setParams) mod.setParams(params);
   refresh();
@@ -115,7 +124,7 @@ export function go(id, params) { return switchTab(id, params); }
 export function refresh() {
   if (!active || !active.mod) return;
   const { mod, root } = active;
-  if (!S.loaded) {
+  if (!S.loaded || (active.id === 'reports' && !S.loadedAll)) {
     root.innerHTML = S.USER
       ? '<div class="loading"><span class="spin"></span> 로딩...</div>'
       : '<div class="loading">로그인이 필요합니다 — 우측 상단 [Google 로그인]</div>';
@@ -135,40 +144,24 @@ export function refresh() {
     active.mounted = false;
     return;
   }
-  setTimeout(fixStickyHeaders, 50);
+  requestAnimationFrame(fixStickyHeaders);
 }
 
 export function currentTab() { return active ? active.id : null; }
 
-/* Sticky header/filters/th stacking — measured, not hardcoded */
+/* Sticky stacking: measure the bars once, hand the offsets to CSS as variables.
+   (Styling every th from JS made the browser re-layout per cell — 0.2s on 업무.) */
 export function fixStickyHeaders() {
   const view = $('view');
   if (!view || !active) return;
-  const header = document.querySelector('.header');
-  const tabs = $('mainTabs');
-  const sub = $('subTabs');
-  const headerH = header ? header.getBoundingClientRect().height : 0;
-  const tabsH = tabs ? tabs.getBoundingClientRect().height : 0;
-  if (tabs) tabs.style.top = headerH + 'px';
-  const subH = sub && sub.style.display !== 'none' ? sub.getBoundingClientRect().height : 0;
-  if (sub) sub.style.top = (headerH + tabsH) + 'px';
-  let stickyTop = headerH + tabsH + subH;
-  const stats = view.querySelector('.stats');
-  if (stats) {
-    Object.assign(stats.style, { position: 'sticky', top: stickyTop + 'px', zIndex: '98', background: '#f1f5f9' });
-    stickyTop += stats.getBoundingClientRect().height;
-  }
-  const filters = view.querySelector('.filters');
-  if (filters) {
-    Object.assign(filters.style, { position: 'sticky', top: stickyTop + 'px', zIndex: '97', background: '#fff' });
-    stickyTop += filters.getBoundingClientRect().height;
-  }
-  if (active.id === 'egcsCal') return;   // needs overflow-x scroll
-  view.querySelectorAll('div').forEach(el => {
-    const ov = getComputedStyle(el).overflowX;
-    if (ov === 'auto' || ov === 'scroll') el.style.overflowX = 'visible';
-  });
-  view.querySelectorAll('th').forEach(th => {
-    Object.assign(th.style, { position: 'sticky', top: stickyTop + 'px', zIndex: '96', background: '#f8fafc', boxShadow: '0 1px 0 #e2e8f0' });
-  });
+  const h = el => (el && el.style.display !== 'none' ? el.offsetHeight : 0);
+  const head = h(document.querySelector('.header')), tabs = h($('mainTabs')), sub = h($('subTabs'));
+  const stats = h(view.querySelector('.stats')), filters = h(view.querySelector('.filters'));
+  const top = head + tabs + sub;
+  const css = document.documentElement.style;
+  css.setProperty('--top-tabs', head + 'px');
+  css.setProperty('--top-sub', head + tabs + 'px');
+  css.setProperty('--top-stats', top + 'px');
+  css.setProperty('--top-filters', top + stats + 'px');
+  css.setProperty('--top-th', top + stats + filters + 'px');
 }

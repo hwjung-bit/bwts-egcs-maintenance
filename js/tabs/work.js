@@ -1,4 +1,4 @@
-// 📋 업무 — 환경기술파트 전체 업무 (repairs 테이블 전체, sql/027).
+// 업무 — 환경기술파트 전체 업무 (repairs 테이블 전체, sql/027).
 //
 // 수리이력 탭이 BWTS/EGCS 만 보는 것과 달리 여기는 시스템 구분 없이 전부.
 // 같은 행이므로 수리이력에서 고친 내용이 그대로 보이고, 여기서 고친 것도
@@ -16,7 +16,7 @@ import { WORK_STATUS, WORK_STATUS_COLOR } from '../shared/constants.js';
 const F = { system: '', ship: '', status: '', q: '', hideDone: true, mail: false };
 // 메일 감시(PC mail_watch.py)가 next_action 에 '[내 회신 12/08~] 상대 — 할 일' 형식으로 차례를 적는다.
 const MAIL_TAG = /^\[(내 회신|재촉|대기) (\d{2}\/\d{2})~\] ?/;
-const MAIL_ICON = { '내 회신': '🔴', '재촉': '🟡', '대기': '⚪' };
+const MAIL_ICON = { '내 회신': '<i class="dot red"></i>', '재촉': '<i class="dot amber"></i>', '대기': '<i class="dot"></i>' };
 const mailOf = t => { const m = MAIL_TAG.exec(t.next_action || ''); return m ? { turn: m[1], since: m[2], text: (t.next_action || '').slice(m[0].length) } : null; };
 try { F.hideDone = localStorage.getItem('work.hideDone') !== '0'; } catch (e) { /* ignore */ }
 
@@ -49,11 +49,11 @@ function mount(root) {
     <select id="wfSys"><option value="">전체 시스템</option></select>
     <select id="wfShip"><option value="">전체 선박</option></select>
     <select id="wfStatus"><option value="">전체 상태</option>${WORK_STATUS.map(s => `<option>${s}</option>`).join('')}</select>
-    <input type="text" id="wfSearch" placeholder="🔍 검색 — 띄어쓰기로 겹치기 (예: KMB Hi-NAS)" title="선박·시스템·구분·제목·상세·조치·비고·출처 전부 검색. 검색 중엔 완료 건도 보임" value="${esc(F.q)}">
+    <input type="text" id="wfSearch" placeholder="검색 — 띄어쓰기로 겹치기 (예: KMB Hi-NAS)" title="선박·시스템·구분·제목·상세·조치·비고·출처 전부 검색. 검색 중엔 완료 건도 보임" value="${esc(F.q)}">
     <label style="font-size:12px;color:#64748b;display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="wfHideDone"${F.hideDone ? ' checked' : ''}> 완료 숨기기</label>
     <button class="add-btn" id="waOpen" title="업무 한 건 등록">+ 업무 추가</button>
-    <button class="add-btn" id="wbOpen" style="background:#059669;border-color:#059669" title="여러 줄을 붙여넣어 한 번에 등록 — 한 줄 = 업무 하나">⏎ 붙여넣기 등록</button>
-    <button class="add-btn" id="wfMail" style="background:#dc2626;border-color:#dc2626" title="메일상 내가 회신할 것·재촉할 것만">📬 오늘 할 것</button>
+    <button class="btn" id="wbOpen" title="여러 줄을 붙여넣어 한 번에 등록 — 한 줄 = 업무 하나">붙여넣기 등록</button>
+    <button class="btn" id="wfMail" title="메일상 내가 회신할 것·재촉할 것만">오늘 할 것</button>
     <span class="count" id="workCnt"></span>
   </div>
   <div class="wrap" id="workRoot"></div>`;
@@ -131,7 +131,7 @@ function render() {
   $('workStats').innerHTML = card('전체', st.total, '', '') +
     WORK_STATUS.map(s => card(s, st[s] || 0, WORK_STATUS_COLOR[s], s)).join('');
   const todoN = TASKS.filter(t => t.status !== '완료' && (mailOf(t) || {}).turn && mailOf(t).turn !== '대기').length;
-  $('wfMail').textContent = (F.mail ? '✕ ' : '📬 ') + '오늘 할 것 ' + todoN;
+  $('wfMail').textContent = (F.mail ? '✕ ' : '') + '오늘 할 것 ' + todoN;
   const hidden = F.hideDone && !F.status && !F.q ? TASKS.filter(t => t.status === '완료').length : 0;
   $('workCnt').textContent = filtered.length + ' / ' + TASKS.length + '건' + (hidden ? ` (완료 ${hidden}건 숨김)` : '');
 
@@ -145,7 +145,7 @@ function render() {
     const eid = esc(t.id);
     const list = acts[t.id] || [];
     // 긴급도 — 상/중/하 배지. 클릭하면 상→중→하→없음 순환.
-    const urg = `<span class="urg-badge urg-${esc(t.urgency || 'none')}" onclick="${can ? `workTab.cycleUrgency('${eid}')` : ''}" style="cursor:${can ? 'pointer' : 'default'}" title="긴급도 ${esc(t.urgency || '미지정')}${can ? ' — 클릭: 상→중→하→없음' : ''}">${t.urgency ? '🔥 ' + esc(t.urgency) : '—'}</span>`;
+    const urg = `<span class="urg-badge urg-${esc(t.urgency || 'none')}" onclick="${can ? `workTab.cycleUrgency('${eid}')` : ''}" style="cursor:${can ? 'pointer' : 'default'}" title="긴급도 ${esc(t.urgency || '미지정')}${can ? ' — 클릭: 상→중→하→없음' : ''}">${t.urgency ? '' + esc(t.urgency) : '—'}</span>`;
     let dueCls = '';
     if (t.due_date && t.status !== '완료') {
       if (t.due_date < today) dueCls = 'color:#dc2626;font-weight:700';
@@ -159,7 +159,7 @@ function render() {
       : `<span class="status-select st-${esc(t.status)}" style="padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700">${esc(t.status)}</span>`;
     const title = `<div${ed(eid, 'title', 'text')} style="font-weight:600">${esc(t.title || t.symptom || '—')}</div>` +
       `<div${ed(eid, 'detail', 'long')} class="muted${can ? ' edit-cell' : ''}" style="font-size:11px;white-space:pre-wrap;word-break:break-word">${esc(t.detail || (can ? '＋ 상세' : ''))}</div>`;
-    const actBtn = `<button onclick="workTab.toggleActs('${eid}')" style="background:none;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;font-size:11px;padding:1px 6px" title="조치이력 ${list.length}건">🗒 ${list.length}</button>`;
+    const actBtn = `<button onclick="workTab.toggleActs('${eid}')" style="background:none;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;font-size:11px;padding:1px 6px" title="조치이력 ${list.length}건">${list.length}</button>`;
     const main = `<tr data-id="${eid}">` +
       `<td style="white-space:nowrap"><span${ed(eid, 'date', 'date')}>${esc(t.date || '—')}</span></td>` +
       `<td style="white-space:nowrap">${urg}</td>` +
@@ -174,10 +174,10 @@ function render() {
       `<td style="padding:4px 6px">${status}</td>` +
       `<td style="white-space:nowrap">${bar}</td>` +
       // 최근 조치 = 조치이력 최신 건 (없으면 이관 때 들어온 last_action). 클릭 → 이력 펼침.
-      `<td style="max-width:300px;white-space:pre-wrap;word-break:break-word;cursor:pointer" onclick="workTab.toggleActs('${eid}')" title="클릭 → 조치이력 펼치기">` +
+      `<td style="width:26%;min-width:240px;word-break:break-word;cursor:pointer" onclick="workTab.toggleActs('${eid}')" title="클릭 → 조치이력 펼치기"><div class="clamp2">` +
         (list[0]
           ? `<span class="muted" style="font-size:11px;white-space:nowrap">${esc(list[0].date || '')}</span> ${esc(list[0].note || '')}`
-          : esc(t.last_action || '')) + '</td>' +
+          : esc(t.last_action || '')) + '</div></td>' +
       `<td style="white-space:nowrap">${actBtn}` +
         (can ? ` <button id="wdel-${eid}" onclick="workTab.deleteTask('${eid}')" style="background:none;border:none;color:#ef4444;cursor:pointer;font-size:13px" title="삭제 (두 번 클릭)">✕</button>` : '') +
       '</td></tr>';
@@ -201,7 +201,7 @@ function render() {
   $('workRoot').innerHTML =
     '<table><thead><tr><th style="width:80px">등록일</th><th style="width:56px">긴급</th><th>메일</th><th style="width:50px">선박</th><th style="width:70px">시스템</th><th style="width:60px">구분</th><th>제목</th><th style="width:80px">기한</th><th style="width:90px">상태</th><th style="width:110px">진행률</th><th>최근 조치</th><th style="width:50px">이력</th></tr></thead><tbody>' +
     rows + '</tbody></table>' +
-    '<div style="margin-top:8px;color:#94a3b8;font-size:11px">셀 클릭 → 수정 · 🔥 → 긴급도 순환 · 기한 빨강=지남, 주황=7일 내 · 최근 조치 = 조치이력 최신 건(클릭 또는 🗒 → 펼치기·추가) · ✕ 두 번 = 삭제 · BWTS/EGCS 건은 🔧 EGCS·BWTS 이력 탭과 같은 행</div>';
+    '<div style="margin-top:8px;color:#94a3b8;font-size:11px">셀 클릭 → 수정 · 긴급 클릭 → 상·중·하 변경 · 기한 빨강 = 지남, 주황 = 7일 내 · 최근 조치 클릭 → 이력 펼치기 · ✕ 두 번 = 삭제</div>';
 }
 
 /* ===== 저장 공통 ===== */
@@ -333,7 +333,7 @@ function ensureAddModal() {
   const opt = (list, blank) => (blank ? '<option value=""></option>' : '') + list.map(v => `<option>${esc(v)}</option>`).join('');
   d.innerHTML = `
   <div class="box">
-    <h3>📋 업무 추가</h3>
+    <h3>업무 추가</h3>
     <div class="row">
       <label>선박<input id="waShip" list="dlShips" placeholder="예: KMB (없으면 비움)" maxlength="3" style="text-transform:uppercase" autocomplete="off"></label>
       <label>시스템<input id="waSys" list="waSysList" placeholder="BWTS / Hi-NAS / CII …" autocomplete="off"><datalist id="waSysList">${opt(SYSTEMS)}</datalist></label>
@@ -519,7 +519,7 @@ function ensureBulkModal() {
   d.id = 'workBulk';
   d.innerHTML = `
   <div class="box">
-    <h3>⏎ 붙여넣기 일괄 등록 <span style="font-weight:400;color:#94a3b8;font-size:11px">— 한 줄 = 업무 하나. "[상] KMB Hi-NAS … (상세) #진행 60%" 형식, ──── 줄은 무시</span></h3>
+    <h3>붙여넣기 일괄 등록 <span style="font-weight:400;color:#94a3b8;font-size:11px">— 한 줄 = 업무 하나. "[상] KMB Hi-NAS … (상세) #진행 60%" 형식, ──── 줄은 무시</span></h3>
     <div class="row">
       <label>출처<input id="wbSource" list="wbSourceList" placeholder="주간회의 등"><datalist id="wbSourceList">${SOURCES.map(s => `<option>${s}</option>`).join('')}</datalist></label>
       <label>지시자<input id="wbReq" placeholder="선택"></label>
@@ -593,7 +593,7 @@ function matchSelect(it) {
   MATCH_MAP[it.key] = map;
   const cur = it.matchId ? (Object.keys(map).find(k => map[k] === it.matchId) || '') : '';
   return `<input class="bmatch" data-k="${it.key}" list="bmdl-${it.key}" value="${esc(cur)}"` +
-    ` placeholder="🔍 대상 업무 검색·선택" autocomplete="off">` +
+    ` placeholder="대상 업무 검색·선택" autocomplete="off">` +
     `<datalist id="bmdl-${it.key}">${opts}</datalist>`;
 }
 function renderBulk() {

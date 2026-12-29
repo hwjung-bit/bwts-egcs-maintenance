@@ -34,7 +34,7 @@ function mount(root) {
   preloadGmail();
   root.innerHTML = '<div class="wrap" id="bwtsCalRoot"></div>' +
     '<div id="bwtsCalUpload"><div class="box">' +
-    '<h3>📥 검교정 파일 저장</h3>' +
+    '<h3>검교정 파일 저장</h3>' +
     '<div class="row">' +
       `<label>날짜 *<input id="cuDate" type="date"></label>` +
       '<label>선박 *<input id="cuShip" list="dlShips" placeholder="입력 또는 선택" maxlength="3" style="text-transform:uppercase" autocomplete="off"></label></div>' +
@@ -79,7 +79,7 @@ function renderFileList() {
     `<select style="width:150px;margin:0;padding:2px 4px;font-size:11px" onchange="bwtsCalTab.setKind(${i},this.value)">` +
       Object.keys(KIND).map(k => `<option value="${k}"${p.kind === k ? ' selected' : ''}>${KIND[k]}</option>`).join('') +
     '</select>' +
-    `<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📎 ${esc(p.file.name)}</span>` +
+    `<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.file.name)}</span>` +
     `<span style="color:#94a3b8">(${(p.file.size / 1024 / 1024).toFixed(1)}MB)</span>` +
     `<span style="color:#be185d;cursor:pointer" onclick="bwtsCalTab.removeFile(${i})">✕</span></div>`).join('');
 }
@@ -192,17 +192,17 @@ function refresh() {
       `<td>${fmtDate(due)}</td>` +
       `<td style="padding:4px 10px"><span class="pill lv-${lv}" style="margin-right:6px">${label}</span>` +
         (days != null ? `<span style="color:#64748b;font-size:11px">${dLabel(days)}</span>` : '') + '</td>' +
-      '<td style="white-space:nowrap">' + docLink(c.cert_url, '📄 CERT') + ' ' +
-        docLink(c.report_url, '📋 REPORT') + '</td>' +
+      '<td style="white-space:nowrap">' + docLink(c.cert_url, 'CERT') + ' ' +
+        docLink(c.report_url, 'REPORT') + '</td>' +
       `<td><span style="font-size:11px;color:#94a3b8" class="edit-cell" onclick="bwtsCalTab.editNote('${eid}',this)" title="클릭하여 비고 수정">${esc(c.note || '')}</span></td></tr>`;
   }).join('');
   const arrow = k => SORT.key === k ? (SORT.dir > 0 ? ' ▲' : ' ▼') : '';
   $('bwtsCalRoot').innerHTML =
     '<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap">' +
       `<div style="font-size:12px;color:#64748b">검교정 주기 ${th.interval_months}개월 · 임박 ${th.soon_days}일 · 날짜 클릭하여 수정</div>` +
-      `<a href="${CERT_FOLDER}" target="_blank" style="text-decoration:none;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:5px 14px;font-size:12px;font-weight:600;color:#15803d;margin-left:8px" title="Google Drive CERT 폴더 열기">📁 CERT 폴더</a>` +
-      '<button onclick="bwtsCalTab.openUpload()" style="background:#ecfdf5;border:1px solid #6ee7b7;border-radius:8px;padding:5px 14px;font-size:12px;font-weight:600;color:#047857;cursor:pointer" title="CERT·서비스레포트·SAFETY ALARM TEST 파일을 Drive 에 자동 저장">📥 파일 저장</button>' +
-      `<button onclick="bwtsCalTab.techcrossMail()" style="background:#eff6ff;border:1px solid #93c5fd;border-radius:8px;padding:5px 12px;font-size:12px;font-weight:600;color:#1d4ed8;cursor:pointer" title="체크한 선박으로 테크로스 검교정 요청 메일을 Gmail 임시보관함에 바로 작성">✉ 테크로스 요청 <span id="tcCnt">(${PICK.size}척)</span></button>` +
+      `<a href="${CERT_FOLDER}" target="_blank" class="btn" title="Google Drive CERT 폴더 열기">CERT 폴더</a>` +
+      '<button onclick="bwtsCalTab.openUpload()" class="btn" title="CERT·서비스레포트·SAFETY ALARM TEST 파일을 Drive 에 자동 저장">파일 저장</button>' +
+      `<button onclick="bwtsCalTab.techcrossMail()" class="btn" title="체크한 선박으로 테크로스 검교정 요청 메일을 Gmail 임시보관함에 바로 작성">테크로스 요청 <span id="tcCnt">(${PICK.size}척)</span></button>` +
       '<div style="margin-left:auto;display:flex;gap:6px">' +
         `<span class="pill lv-expired" style="font-size:11px;padding:3px 8px">만료 ${expCnt}</span>` +
         `<span class="pill lv-soon" style="font-size:11px;padding:3px 8px">임박 ${soonCnt}</span>` +
@@ -239,7 +239,7 @@ function editNote(id, el) {
   }, { placeholder: '비고...', css: 'width:120px;font-size:11px;padding:2px 4px;border:1px solid #3b82f6;border-radius:4px;outline:none' });
 }
 
-// Links are filled by the 📥 파일 저장 queue (GAS syncCalRecord_), not by hand.
+// Links are filled by the 파일 저장 queue (GAS syncCalRecord_), not by hand.
 function docLink(url, label) {
   return /^https?:/.test(url || '')
     ? `<a href="${esc(url)}" target="_blank" style="text-decoration:none;border:1px solid #c7d2fe;border-radius:6px;padding:3px 8px;font-size:11px;color:#4f46e5;cursor:pointer">${label}</a>`

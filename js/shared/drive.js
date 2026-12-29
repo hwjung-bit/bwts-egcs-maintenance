@@ -115,8 +115,8 @@ export function showAtts(id, ev) {
   if (!r) return;
   const pop = $('attPop');
   pop.innerHTML = repairAtts(r).map(x => x.url
-    ? `<a href="${esc(x.url)}" target="_blank">📄 ${esc(x.name)}</a>`
-    : `<div style="padding:4px 6px;color:#64748b">📄 ${esc(x.name)}</div>`
+    ? `<a href="${esc(x.url)}" target="_blank">${esc(x.name)}</a>`
+    : `<div style="padding:4px 6px;color:#64748b">${esc(x.name)}</div>`
   ).join('') || '<div style="padding:4px 6px;color:#64748b">첨부 없음</div>';
   pop.style.display = 'block';
   const top = Math.min(ev.clientY + 12, window.innerHeight - pop.offsetHeight - 12);

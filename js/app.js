@@ -68,8 +68,7 @@ async function checkVersion() {
 (async () => {
   if (await healModuleCache()) return;
   try { sessionStorage.removeItem(RELOAD_KEY); } catch (e) { /* ignore */ }
-  const meta = document.querySelector('.header .meta');
-  if (meta) meta.textContent = `V3 — Supabase + GitHub Pages · ${V}`;
+  document.querySelector('.header h1').title = '버전 ' + V;
   try {
     await loadThresholds(V);
   } catch (e) {
