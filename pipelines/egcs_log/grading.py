@@ -88,7 +88,7 @@ def month_stats(rs):
             nc = {k: outside(run, rt, dt, lambda r, f=f: r["NOTCOMP"] and f(r)) for k, f in over.items()}
             nc["cems"] = outside(run, rt, dt, lambda r: r["NOTCOMP"] and not any(f(r) for f in over.values()))
             s["notcomp"] = nc
-        bad = {"ph": lambda r: r.get("PH") is not None and (r["PH"] <= 0 or r["PH"] > TH["ph_out_max"]), **over}
+        bad = {"ph": lambda r: r.get("PH") is not None and not TH["ph_out_min"] <= r["PH"] <= TH["ph_out_max"], **over}
         for key, col in WATER.items():
             d = dist([r.get(col) for r in run])
             if d:
@@ -147,7 +147,7 @@ def grade_cems(s):
             add("검토필요", f"CO2 낮음 (중앙 {med:.1f}%)")
     off = s.get("so2_off")
     if off is not None and off >= TH["so2_off_warn"]:
-        add("이상" if off >= TH["so2_off_bad"] else "검토필요", f"정지 중 SO2 {off:.0f} ppm")
+        add("이상" if off >= TH["so2_off_bad"] else "검토필요", f"정지 중 SO2 {off:.0f} ppm (정상 0 부근)")
     if (s.get("so2_zero") or 0) >= TH["invalid_share"]:
         add("검토필요", f"SO2 0 지시 {pc(s['so2_zero'])}")
     return worst(a), [t for _, t in sorted(a, key=lambda x: -RANK[x[0]])], notes

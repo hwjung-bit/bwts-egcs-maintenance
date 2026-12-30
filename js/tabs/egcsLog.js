@@ -5,19 +5,17 @@
 import { sb } from '../core/supabase.js';
 import { $, esc } from '../core/dom.js';
 import { getShipOrder, shipByCode } from '../shared/ships.js';
+import { requireTH } from '../shared/thresholds.js';
 
 const GRADES = ['정상', '검토필요', '이상', '미가동'];
 const STYLE = {
-  '정상':     { bg: '#E8F5E9', fg: '#2E7D32' },
-  '검토필요': { bg: '#FFF3E0', fg: '#E65100' },
-  '이상':     { bg: '#FFEBEE', fg: '#C62828' },
-  '미가동':   { bg: '#F5F5F5', fg: '#757575' },
-  '자료없음': { bg: '#F5F5F5', fg: '#9e9e9e' },
+  '정상':     { bg: '#E3F4E3', fg: '#1B6B1F', icon: '✓' },
+  '검토필요': { bg: '#FFE3A3', fg: '#6B4500', icon: '!' },
+  '이상':     { bg: '#D03B3B', fg: '#FFFFFF', icon: '✕' },
+  '미가동':   { bg: '#EEF0F3', fg: '#64748b', icon: '–' },
+  '자료없음': { bg: '#EEF0F3', fg: '#64748b', icon: '–' },
 };
 const PARTS = [['cems', 'CEMS'], ['ph', 'pH'], ['pah', 'PAH'], ['turb', '탁도']];
-const badge = g => { const t = STYLE[g] || STYLE['미가동'];
-  return `<span class="bl-badge" style="background:${t.bg};color:${t.fg};white-space:nowrap">${esc(g)}</span>`; };
-
 const pct = x => x == null ? '—' : (x * 100).toFixed(x && x < 0.01 ? 1 : 0) + '%';
 const num = (v, d = 1) => v == null ? '—' : (Math.round(v * 10 ** d) / 10 ** d + 0).toLocaleString(undefined, { maximumFractionDigits: d });
 // One row per measured value: average first, single max/min last.
@@ -32,6 +30,31 @@ function valueRows(s) {
   add('PAH (µg/L)', s.pah, s.pah_over);
   add('탁도 (NTU)', s.turb, s.turb_over);
   return out;
+}
+
+// Gauge: green zone = normal range, dark bar = 5~95% of the month, dot = average.
+function gauge(name, d, lo, hi, max, text) {
+  if (!d) return '';
+  const x = v => Math.max(0, Math.min(100, v / max * 100));
+  const ok = d.avg >= lo && d.avg <= hi;
+  const col = ok ? '#1B6B1F' : '#D03B3B';
+  const a = x(d.p5), w = Math.max(1.5, x(d.p95) - a);
+  const tip = `${name} 평균 ${num(d.avg)} · 대부분 ${num(d.p5)}~${num(d.p95)} · 최저 ${num(d.min)} / 최대 ${num(d.max)}`;
+  return `<div title="${esc(tip)}" style="margin-top:8px">
+    <div style="display:flex;align-items:baseline;gap:6px;font-size:11px;color:#64748b"><span>${esc(name)}</span>
+      <b style="font-size:18px;color:#1e293b">${num(d.avg)}</b><span style="margin-left:auto;white-space:nowrap">정상 <b style="color:#1B6B1F">${esc(text)}</b></span></div>
+    <div style="position:relative;height:16px;margin-top:3px;background:#F1D9D9;border-radius:4px">
+      <div style="position:absolute;top:0;bottom:0;left:${x(lo)}%;width:${x(hi) - x(lo)}%;background:#A9DBA9;border-radius:4px"></div>
+      <div style="position:absolute;top:6px;height:4px;left:${a}%;width:${w}%;background:#475569;border-radius:2px"></div>
+      <div style="position:absolute;top:2px;width:12px;height:12px;left:calc(${x(d.avg)}% - 6px);background:${col};border-radius:50%;box-shadow:0 0 0 2px #fff"></div>
+    </div></div>`;
+}
+function gauges(k, s, th) {
+  if (k === 'cems') return gauge('SO2/CO2 비율', s.ratio, 0, th.ratio_global, th.ratio_global * 2, `${th.ratio_global} 이하 (ECA ${th.ratio_eca})`) +
+    gauge('CO2 %', s.co2, th.co2_valid, th.co2_high, th.co2_high * 2, `${th.co2_valid}~${th.co2_high}`);
+  if (k === 'ph') return gauge('pH', s.ph, th.ph_out_min, th.ph_out_max, 14, `${th.ph_out_min}~${th.ph_out_max}`);
+  if (k === 'pah') return gauge('PAH µg/L', s.pah, 0, th.pah_ref, th.pah_ref * 2, `${th.pah_ref} 이하`);
+  return gauge('탁도 NTU', s.turb, 0, th.turb_ref, th.turb_ref * 2, `${th.turb_ref} 이하`);
 }
 
 const F = { year: String(new Date().getFullYear()), filter: '' };
@@ -141,31 +164,43 @@ function renderDetail() {
   const box = $('elDetail');
   if (!c || !c.ph) { box.style.display = 'none'; return; }
   box.style.display = '';
-  const td = (v, x = '') => `<td style="${x}">${v}</td>`;
-  const opinion = PARTS.map(([k, n]) => `<tr>${td(`<b>${n}</b>`, 'width:70px')}${td(badge(c[k].g), 'width:90px')}` +
-    `${td(esc(c[k].why.join(' · ')) || '<span class="muted">—</span>', 'white-space:normal')}</tr>`).join('');
-  const values = valueRows(c.stats || {}).map(r => `<tr>${r.map((v, i) =>
-    td(i ? v : `<b>${esc(v)}</b>`, i ? 'text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums' : 'white-space:nowrap')).join('')}</tr>`).join('');
-  const year = Object.entries(s.months).filter(([m, x]) => m.startsWith(F.year) && x.ph).sort()
-    .map(([m, x]) => `<tr${m === selected.period ? ' style="background:#eff6ff"' : ''}>${td(+m.slice(5) + '월')}` +
-      PARTS.map(([k]) => td(badge(x[k].g))).join('') + '</tr>').join('');
-  const table = (head, body, right) => `<table class="cal-table" style="width:100%"><thead><tr>` +
-    head.map((h, i) => `<th${i && right ? ' style="text-align:right"' : ''}>${h}</th>`).join('') + `</tr></thead><tbody>${body}</tbody></table>`;
+  const th = requireTH('egcs_log');
+  const stats = c.stats || {};
+  const cards = PARTS.map(([k, n]) => {
+    const p = c[k], t = STYLE[p.g] || STYLE['미가동'];
+    return `<div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;background:#fff">
+      <div style="background:${t.bg};color:${t.fg};padding:6px 12px;display:flex;justify-content:space-between;font-size:14px;font-weight:700">
+        <span>${n}</span><span>${t.icon} ${esc(p.g)}</span></div>
+      <div style="padding:2px 12px 10px">${p.g === '자료없음' ? '' : gauges(k, stats, th)}
+        ${p.why.length ? `<ul style="margin:8px 0 0;padding-left:16px;font-size:12px;color:#334155">${p.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+      </div></div>`;
+  }).join('');
+  const months = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
+  const strip = PARTS.map(([k, n]) => `<tr><td style="padding:2px 8px 2px 0;font-size:12px;font-weight:700;white-space:nowrap">${n}</td>` +
+    months.map(m => {
+      const x = s.months[`${F.year}-${m}`], g = x && x[k] && x[k].g, t = g && STYLE[g];
+      const on = `${F.year}-${m}` === selected.period ? 'outline:2px solid #2563eb;' : '';
+      return `<td style="padding:1px"><div title="${+m}월 ${n} ${g || '자료 없음'}" style="height:22px;line-height:22px;text-align:center;border-radius:4px;` +
+        `font-size:12px;font-weight:700;${on}${t ? `background:${t.bg};color:${t.fg}` : 'background:#fafafa'}">${t ? t.icon : ''}</div></td>`;
+    }).join('') + '</tr>').join('');
+  const rows = valueRows(stats).map(r => `<tr>${r.map((v, i) =>
+    `<td style="white-space:nowrap;${i ? 'text-align:right' : 'font-weight:700'}">${v}</td>`).join('')}</tr>`).join('');
   box.innerHTML = `
   <div class="bl-head">
     <b>${esc(selected.code)}</b> ${esc(selected.period)}
-    <span class="muted" style="font-size:11px">가동 ${num((c.stats || {}).run_h, 0)}시간</span>
+    <span class="muted" style="font-size:11px">가동 ${num(stats.run_h, 0)}시간</span>
     <div class="spacer"></div>
     <button class="refresh-btn" onclick="egcsLogTab.close()">✕</button>
   </div>
-  <div class="bl-sec" style="margin-bottom:14px"><h4>종합 소견</h4>
-    <table class="cal-table" style="width:100%"><tbody>${opinion}</tbody></table>
-    ${c.notes.length ? `<div class="muted" style="font-size:11px;margin-top:6px">참고: ${esc(c.notes.join(' · '))}</div>` : ''}</div>
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;align-items:start">
-    <div class="bl-sec" style="overflow-x:auto"><h4>월 지표 (가동 중)</h4>
-      ${table(['항목', '평균', '대부분 범위', '초과 비율', '최장 연속', '최저 / 최대'], values, true)}</div>
-    <div class="bl-sec"><h4>${F.year}년 월별</h4>${table(['월', ...PARTS.map(([, n]) => n)], year)}</div>
-  </div>`;
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;align-items:stretch">${cards}</div>
+  <div class="muted" style="font-size:11px;margin:6px 0 14px">초록 = 정상 범위 · 점 = 월 평균 · 진한 막대 = 대부분의 값` +
+    `${c.notes.length ? ` · 참고: ${esc(c.notes.join(' · '))}` : ''}</div>
+  <div style="max-width:720px;overflow-x:auto"><table style="width:100%;min-width:460px;table-layout:fixed;border-collapse:collapse">
+    <tr><td style="width:52px"></td>${months.map(m => `<td style="text-align:center;white-space:nowrap;padding:2px 0;font-size:11px;color:#64748b">${+m}월</td>`).join('')}</tr>${strip}</table></div>
+  <details style="margin-top:10px;font-size:12px"><summary style="cursor:pointer;color:#64748b">숫자로 보기</summary>
+    <div style="overflow-x:auto;max-width:720px"><table class="cal-table" style="width:100%"><thead><tr>${
+      ['항목', '평균', '대부분 범위', '초과 비율', '최장 연속', '최저 / 최대'].map((h, i) => `<th${i ? ' style="text-align:right"' : ''}>${h}</th>`).join('')
+    }</tr></thead><tbody>${rows}</tbody></table></div></details>`;
 }
 
 function close() { selected = null; $('elDetail').style.display = 'none'; renderMatrix(); }
