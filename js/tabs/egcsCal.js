@@ -80,7 +80,7 @@ function orderEquips(equipSet) {
 }
 
 function mount(root) {
-  root.innerHTML = '<div class="wrap" id="egcsCalRoot"></div>';
+  root.innerHTML = '<div class="stats" id="ecStats"></div><div class="filters" id="ecFilters"></div><div class="wrap" id="egcsCalRoot"></div>';
 }
 
 function refresh() {
@@ -117,13 +117,15 @@ function refresh() {
   const rest = allShips.filter(s => !known.includes(s));
   if (rest.length) groups.push({ label: '기타', ships: rest });
 
-  $('egcsCalRoot').innerHTML =
-    `<div style="display:flex;justify-content:flex-end;margin-bottom:8px">${calMailLink()}</div>` +
-    cycleBoxHtml(CYCLE, WARN) +
-    groups.filter(g => g.ships.length)
-      .map(g => makerTable(g, equipSet, map, CYCLE, WARN)).join('') +
-    legendHtml(WARN) +
-    '<div style="margin-top:6px;color:#94a3b8;font-size:11px">셀 클릭 → 검교정일·모델·S/N·비고 수정 · 선박 코드 클릭 → 이력 복사 · WMS·CEMS 장비는 선박관리 탭에서 수정</div>';
+  const lvs = S.EGCS_CAL.map(d => egcsCellStatus(d, CYCLE, WARN).lv);
+  const n = k => lvs.filter(x => x === k).length;
+  $('ecStats').innerHTML = [['전체', lvs.length], ['만료', n('expired')], [`${Math.round(WARN / 30)}개월 이내`, n('soon')], ['여유', n('ok')], ['산정 불가', n('unknown')]]
+    .map(([l, v]) => `<div class="card" style="cursor:default"><div class="num">${v}</div><div class="label">${l}</div></div>`).join('');
+  $('ecFilters').innerHTML = calMailLink() + '<span class="hint">칸 클릭 → 수정 · 선박 코드 클릭 → 이력 복사</span>' + legendHtml(WARN);
+  const [first, ...others] = groups.filter(g => g.ships.length);
+  $('egcsCalRoot').innerHTML = makerTable(first, equipSet, map, CYCLE, WARN) +
+    `<div class="cal-two">${others.map(g => makerTable(g, equipSet, map, CYCLE, WARN)).join('')}</div>` +
+    cycleBoxHtml(CYCLE, WARN);
 }
 
 function makerTable(g, equipSet, map, CYCLE, WARN) {
@@ -133,7 +135,7 @@ function makerTable(g, equipSet, map, CYCLE, WARN) {
     if (ships.some(s => map[s + '|' + eq])) usedEquips[eq] = 1;
   });
   const orderedEquips = orderEquips(usedEquips);
-  const colg = '<colgroup><col style="width:48px"><col style="width:52px">' + ships.map(() => '<col style="width:100px">').join('') + '</colgroup>';
+  const colg = '<colgroup><col style="width:64px"><col style="width:60px">' + ships.map(() => '<col>').join('') + '</colgroup>';
   const thead = '<tr><th colspan="2" style="text-align:center;background:#f8fafc;padding:5px 4px;font-size:13px">장비</th>' +
     ships.map(s => {
       const sh = shipByCode(s) || {};
@@ -152,7 +154,7 @@ function makerTable(g, equipSet, map, CYCLE, WARN) {
   let body = '';
   orderedEquips.forEach((o, idx) => {
     const groupTh = (idx === 0 || orderedEquips[idx - 1].group !== o.group)
-      ? `<th rowspan="${orderedEquips.filter(x => x.group === o.group).length}" style="text-align:center;vertical-align:middle;background:#eef2ff;color:#1d4ed8;font-weight:800;font-size:13px;padding:3px">${esc(o.group)}</th>`
+      ? `<th rowspan="${orderedEquips.filter(x => x.group === o.group).length}" style="text-align:center;vertical-align:middle;background:#fafbfc;color:var(--ink);font-weight:700;font-size:13px;padding:3px">${esc(o.group)}</th>`
       : '';
     const tds = ships.map(s => {
       const d = map[s + '|' + o.key];
@@ -181,21 +183,20 @@ function makerTable(g, equipSet, map, CYCLE, WARN) {
       return `<td class="lv-${lv}"${ed} title="${esc(tip)}" ` +
         `style="${base};font-weight:${lv === 'ok' ? 400 : 700}">${fmtD(due)}${tag}</td>`;
     }).join('');
-    body += `<tr>${groupTh}<th style="text-align:center;background:#f8fafc;font-weight:700;font-size:13px;padding:5px 3px">${esc(o.sensor)}</th>${tds}</tr>`;
+    body += `<tr>${groupTh}<th style="text-align:center;background:#fafbfc;color:var(--sub);font-weight:600;font-size:12px;padding:5px 3px">${esc(o.sensor)}</th>${tds}</tr>`;
   });
-  return `<div style="margin:8px 0 3px;font-weight:800;font-size:12px;color:#0f172a">${esc(g.label)} <span style="font-weight:400;color:#94a3b8;font-size:10px">${ships.length}척</span></div>` +
-    '<div style="overflow-x:auto"><table class="cal-table" style="width:auto;table-layout:fixed">' + colg + '<thead>' + thead + '</thead><tbody>' + body + '</tbody></table></div>';
+  return `<section class="panel"><header><h3>${esc(g.label)}</h3><span class="muted">${ships.length}척</span></header>` +
+    '<div class="x-scroll"><table class="cal-table" style="table-layout:fixed;min-width:' + (110 + ships.length * 96) + 'px">' + colg + '<thead>' + thead + '</thead><tbody>' + body + '</tbody></table></div></section>';
 }
 
 /* 색 의미를 표 아래에 못박아 둔다 — 흰칸(주기 산정 불가)과 초록을 헷갈리지 않게 */
 function legendHtml(WARN) {
   const cell = 'display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700';
-  return '<div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+  return '<span class="count" style="display:flex;gap:6px">' +
     `<span class="lv-expired" style="${cell}">만료</span>` +
     `<span class="lv-soon" style="${cell}">${Math.round(WARN / 30)}개월 이내</span>` +
     `<span class="lv-ok" style="${cell}">여유</span>` +
-    `<span class="lv-unknown" style="${cell}">산정 불가</span>` +
-    '<span style="color:#94a3b8;font-size:11px">표시는 만료일. 상세는 셀 위에 마우스를 올리면 나온다</span></div>';
+    `<span class="lv-unknown" style="${cell}">산정 불가</span></span>`;
 }
 
 /* ===== cycle reference (collapsible, copyable) ===== */
@@ -214,8 +215,8 @@ function cycleBoxHtml(CYCLE, WARN) {
       `<td style="text-align:center">${cal}</td><td style="text-align:center">${repl}</td>` +
       `<td style="text-align:center;color:#64748b">${r.note || ''}</td></tr>`;
   }).join('');
-  return '<details style="margin-bottom:12px;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;background:#f8fafc">' +
-    `<summary style="cursor:pointer;font-weight:700;font-size:13px;color:#1d4ed8">검교정 주기 <span style="font-weight:400;color:#64748b;font-size:11px">— 클릭하여 펼치기 · 만료 ${Math.round(WARN / 30)}개월 전부터 주황</span></summary>` +
+  return '<details class="panel" style="margin-top:16px;padding:12px 16px">' +
+    `<summary style="cursor:pointer;font-weight:700;font-size:14px">검교정 주기 <span style="font-weight:400;color:#64748b;font-size:11px">— 클릭하여 펼치기 · 만료 ${Math.round(WARN / 30)}개월 전부터 주황</span></summary>` +
     '<div style="margin-top:8px;overflow-x:auto"><table class="cal-table" style="width:auto">' +
     '<thead><tr><th>제조사</th><th>센서</th><th>모델</th><th>검교정</th><th>신품교환</th><th>비고</th></tr></thead>' +
     `<tbody>${rows}</tbody></table>` +

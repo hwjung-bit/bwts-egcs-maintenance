@@ -6,15 +6,10 @@ import { sb } from '../core/supabase.js';
 import { $, esc } from '../core/dom.js';
 import { getShipOrder, shipByCode } from '../shared/ships.js';
 import { requireTH } from '../shared/thresholds.js';
+import { fixStickyHeaders } from '../core/router.js';
+import { MONTHS, statCards, matrixHtml, todoHtml } from '../shared/logView.js';
 
-const GRADES = ['정상', '주의', '이상', '미가동'];
-const STYLE = {
-  '정상':     { bg: '#E3F4E3', fg: '#1B6B1F', icon: '✓' },
-  '주의': { bg: '#FFE3A3', fg: '#6B4500', icon: '!' },
-  '이상':     { bg: '#D03B3B', fg: '#FFFFFF', icon: '✕' },
-  '미가동':   { bg: '#EEF0F3', fg: '#64748b', icon: '–' },
-  '자료없음': { bg: '#EEF0F3', fg: '#64748b', icon: '–' },
-};
+const TONE = { '정상': 'ok', '주의': 'warn', '이상': 'bad', '미가동': 'off', '자료없음': 'off' };
 const PARTS = [['cems', 'CEMS'], ['ph', 'pH'], ['pah', 'PAH'], ['turb', '탁도']];
 const pct = x => x == null ? '—' : (x * 100).toFixed(x && x < 0.01 ? 1 : 0) + '%';
 const num = (v, d = 1) => v == null ? '—' : (Math.round(v * 10 ** d) / 10 ** d + 0).toLocaleString(undefined, { maximumFractionDigits: d });
@@ -32,30 +27,40 @@ function valueRows(s) {
   return out;
 }
 
-// Gauge: green zone = normal range, dark bar = 5~95% of the month, dot = average.
-function gauge(name, d, lo, hi, max, text) {
-  if (!d) return '';
-  const x = v => Math.max(0, Math.min(100, v / max * 100));
-  const ok = d.avg >= lo && d.avg <= hi;
-  const col = ok ? '#1B6B1F' : '#D03B3B';
-  const a = x(d.p5), w = Math.max(1.5, x(d.p95) - a);
-  const tip = `${name} 평균 ${num(d.avg)} · 대부분 ${num(d.p5)}~${num(d.p95)} · 최저 ${num(d.min)} / 최대 ${num(d.max)}`;
-  return `<div title="${esc(tip)}" style="margin-top:8px">
-    <div style="display:flex;align-items:baseline;gap:6px;font-size:11px;color:#64748b"><span>${esc(name)}</span>
-      <b style="font-size:18px;color:#1e293b">${num(d.avg)}</b><span style="margin-left:auto;white-space:nowrap">정상 <b style="color:#1B6B1F">${esc(text)}</b></span></div>
-    <div style="position:relative;height:16px;margin-top:3px;background:#F1D9D9;border-radius:4px">
-      <div style="position:absolute;top:0;bottom:0;left:${x(lo)}%;width:${x(hi) - x(lo)}%;background:#A9DBA9;border-radius:4px"></div>
-      <div style="position:absolute;top:6px;height:4px;left:${a}%;width:${w}%;background:#475569;border-radius:2px"></div>
-      <div style="position:absolute;top:2px;width:12px;height:12px;left:calc(${x(d.avg)}% - 6px);background:${col};border-radius:50%;box-shadow:0 0 0 2px #fff"></div>
-    </div></div>`;
-}
-function gauges(k, s, th) {
-  if (k === 'cems') return gauge('SO2/CO2 비율', s.ratio, 0, th.ratio_global, th.ratio_global * 2, `${th.ratio_global} 이하 (ECA ${th.ratio_eca})`) +
-    gauge('CO2 %', s.co2, th.co2_valid, th.co2_high, th.co2_high * 2, `${th.co2_valid}~${th.co2_high}`) +
-    gauge('정지 중 SO2 ppm', s.so2_off && { ...s.so2_off, avg: Math.max(s.so2_off.med, s.so2_off.end) }, -5, th.so2_off_warn, th.so2_off_bad * 2, `0 부근 (${th.so2_off_warn} 미만)`);
-  if (k === 'ph') return gauge('pH', s.ph, th.ph_out_min, th.ph_out_max, 14, `${th.ph_out_min}~${th.ph_out_max}`);
-  if (k === 'pah') return gauge('PAH µg/L', s.pah, 0, th.pah_ref, th.pah_ref * 2, `${th.pah_ref} 이하`);
-  return gauge('탁도 NTU', s.turb, 0, th.turb_ref, th.turb_ref * 2, `${th.turb_ref} 이하`);
+// Year charts: green band = normal range, grey bar = 5~95% of the month, dot = average.
+const offVal = d => d && { ...d, avg: Math.max(d.med, d.end) };
+const charts = th => [
+  { name: 'SO2/CO2 비율', get: s => s.ratio, lo: 0, hi: th.ratio_global, text: `${th.ratio_global} 이하 (ECA ${th.ratio_eca})` },
+  { name: 'CO2', unit: '%', get: s => s.co2, lo: th.co2_valid, hi: th.co2_high, text: `${th.co2_valid} ~ ${th.co2_high}` },
+  { name: '정지 중 SO2', unit: 'ppm', get: s => offVal(s.so2_off), lo: -5, hi: th.so2_off_warn, text: `0 부근 (${th.so2_off_warn} 미만)` },
+  { name: 'pH', get: s => s.ph, lo: th.ph_out_min, hi: th.ph_out_max, text: `${th.ph_out_min} ~ ${th.ph_out_max}` },
+  { name: 'PAH', unit: 'µg/L', get: s => s.pah, lo: 0, hi: th.pah_ref, text: `${th.pah_ref} 이하` },
+  { name: '탁도', unit: 'NTU', get: s => s.turb, lo: 0, okLo: th.turb_neg, hi: th.turb_ref, text: `${th.turb_ref} 이하` },
+];
+function chart(k, months) {
+  const W = 420, H = 128, L = 34, R = 6, T = 8, B = 18, step = (W - L - R) / 12;
+  const ds = MONTHS.map(m => { const x = months[`${F.year}-${m}`]; return x && x.stats && x.grade !== '미가동' ? k.get(x.stats) : null; });
+  const cur = ds[+selected.period.slice(5) - 1];
+  const top = Math.min(k.hi * 2.5, Math.max(k.hi * 1.3, ...ds.filter(Boolean).map(d => Math.max(d.p95, d.avg) * 1.05)));
+  const low = Math.max(-k.hi * 0.6, Math.min(0, ...ds.filter(Boolean).map(d => Math.min(d.p5, d.avg))));
+  const y = v => T + (H - T - B) * (1 - (Math.max(low, Math.min(top, v)) - low) / (top - low));
+  const ok = v => v >= (k.okLo ?? k.lo) - 1e-9 && v <= k.hi;
+  const band = `<rect x="${L}" width="${W - L - R}" y="${y(k.hi)}" height="${y(Math.max(k.lo, low)) - y(k.hi)}" fill="#e3f3e7"/>`;
+  const tick = v => `<text x="${L - 5}" y="${y(v) + 3}" text-anchor="end">${num(v)}</text>`;
+  const marks = ds.map((d, i) => {
+    const m = MONTHS[i], x = L + step * (i + .5), on = `${F.year}-${m}` === selected.period;
+    const tip = d ? `${+m}월 ${k.name} 평균 ${num(d.avg)} · 대부분 ${num(d.p5)} ~ ${num(d.p95)} · 최저 ${num(d.min)} / 최대 ${num(d.max)}` : `${+m}월 자료 없음`;
+    const over = d && (d.avg > top || d.avg < low);
+    return `<g class="m"${d ? ` onclick="egcsLogTab.select('${esc(selected.code)}','${F.year}-${m}')"` : ''}><title>${esc(tip)}</title>` +
+      `<rect class="hit" x="${L + step * i}" y="${T}" width="${step}" height="${H - T}" fill="${on ? '#dbe4f7' : '#fff'}" fill-opacity="${on ? .6 : 0}"/>` +
+      (d ? `<rect x="${x - 3}" width="6" rx="3" y="${y(d.p95)}" height="${Math.max(2, y(d.p5) - y(d.p95))}" fill="#aeb9c9"/>` +
+        `<circle cx="${x}" cy="${y(d.avg)}" r="4.5" fill="${ok(d.avg) ? '#1e3a8a' : '#cf2f2f'}" stroke="#fff" stroke-width="1.5"/>` +
+        (over ? `<text x="${x + 6}" y="${y(d.avg) + 9}">${num(d.avg, 0)}</text>` : '') : '') +
+      `<text x="${x}" y="${H - 5}" text-anchor="middle"${on ? ' style="fill:#1e3a8a;font-weight:700"' : ''}>${+m}</text></g>`;
+  }).join('');
+  return `<div class="ch"><div class="ch-h">${esc(k.name)}<em>정상 ${esc(k.text)}</em></div>` +
+    `<div class="ch-v${cur && !ok(cur.avg) ? ' out' : ''}">${cur ? num(cur.avg) : '—'}<small>${esc(k.unit || '')}</small></div>` +
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(k.name)} 월별 추이">${band}${tick(k.hi)}${tick(Math.max(k.lo, low))}${marks}</svg></div>`;
 }
 
 const F = { year: String(new Date().getFullYear()), filter: '' };
@@ -64,21 +69,24 @@ let selected = null;      // {code, period}
 
 function mount(root) {
   root.innerHTML = `
+  <div class="stats" id="elStats"></div>
   <div class="filters">
     <select id="elYear"></select>
-    <select id="elFilter" title="판정으로 걸러보기"></select>
     <button class="refresh-btn" id="elReload">새로고침</button>
     <span class="count" id="elCnt"></span>
   </div>
   <div class="wrap">
-    <div id="elMatrix"></div>
-    <div id="elDetail" class="bl-detail" style="display:none"></div>
-    <div id="elLegend" style="margin-top:8px;color:#94a3b8;font-size:11px"></div>
+    <div class="log-top">
+      <section class="panel" id="elMatrix"></section>
+      <section class="panel" id="elTodo"></section>
+    </div>
+    <section id="elDetail" class="panel log-detail" style="display:none"></section>
   </div>`;
   $('elYear').onchange = e => { F.year = e.target.value; selected = null; render(); };
-  $('elFilter').onchange = e => { F.filter = e.target.value; render(); };
   $('elReload').onclick = () => { SNAP = null; refresh(); };
 }
+
+function filter(k) { F.filter = F.filter === k ? '' : k; render(); }
 
 async function refresh() {
   try {
@@ -111,13 +119,11 @@ function render() {
   Object.values(SNAP.payload.ships).forEach(s =>
     Object.entries(s.months).forEach(([m, c]) => { if (m.startsWith(F.year)) cells.push(c); }));
   const cnt = g => cells.filter(c => c.grade === g).length;
-  $('elFilter').innerHTML = `<option value="">전체 (${cells.length})</option>` +
-    GRADES.map(g => `<option value="${g}"${F.filter === g ? ' selected' : ''}>${g} (${cnt(g)})</option>`).join('');
-  const meta = SNAP.payload.meta || {};
-  $('elCnt').innerHTML = `${cells.length} vessel-months <span class="muted" style="margin-left:8px;font-size:11px">` +
-    `분석 기준일 ${esc(SNAP.date)}</span>`;
-  $('elLegend').innerHTML = '이상 = 실제 문제 · 주의 = 곧 문제 될 수 있음 · 셀 클릭 → 상세 · 빈칸 = 자료 없음' +
-    (meta.missing && meta.missing.length ? ` (${esc(meta.missing_month.slice(5))}월: ${esc(meta.missing.join('·'))})` : '');
+  $('elStats').innerHTML = statCards([{ key: '', label: '전체', n: cells.length },
+    ...['이상', '주의', '정상', '미가동'].map(g => ({ key: g, label: g, n: cnt(g) }))], F.filter, 'egcsLogTab.filter');
+  $('elCnt').textContent = `분석 기준일 ${SNAP.date}`;
+  renderTodo();
+  fixStickyHeaders();   // strip is filled after the async load
   renderMatrix();
   if (selected) renderDetail(); else $('elDetail').style.display = 'none';
 }
@@ -127,29 +133,37 @@ function egcsShips() {
   return getShipOrder().filter(c => ships[c] || ((shipByCode(c) || {}).egcs_maker || ''));
 }
 
+// Newest month that most ships have reported = the month to act on.
+function latestMonth() {
+  const n = {};
+  Object.values(SNAP.payload.ships).forEach(s => Object.keys(s.months).forEach(m => { if (m.startsWith(F.year)) n[m] = (n[m] || 0) + 1; }));
+  const max = Math.max(0, ...Object.values(n));
+  return Object.keys(n).filter(m => n[m] >= max / 2).sort().pop();
+}
+
+function renderTodo() {
+  const m = latestMonth();
+  if (!m) { $('elTodo').innerHTML = todoHtml('확인할 선박', '', [], '자료 없음'); return; }
+  const rank = { '이상': 0, '주의': 1 };
+  const rows = egcsShips().map(code => ({ code, c: (SNAP.payload.ships[code] || { months: {} }).months[m] }))
+    .filter(x => x.c && x.c.grade in rank).sort((a, b) => rank[a.c.grade] - rank[b.c.grade])
+    .map(({ code, c }) => ({ code, tone: TONE[c.grade], label: c.grade, text: c.reasons.join(' / '), click: `egcsLogTab.select('${code}','${m}')` }));
+  $('elTodo').innerHTML = todoHtml(`${+m.slice(5)}월 확인할 선박`, `${rows.length}척`, rows, '문제 선박 없음');
+}
+
 function renderMatrix() {
   const ships = SNAP.payload.ships;
-  const months = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
-  const head = '<tr><th style="width:56px">선박</th>' + months.map(m => `<th style="text-align:center">${+m}월</th>`).join('') + '</tr>';
-  const body = egcsShips().map(code => {
-    const s = ships[code];
-    const tds = months.map(m => {
-      const period = F.year + '-' + m;
-      const c = s && s.months[period];
-      if (!c) return '<td class="bl-cell bl-empty"></td>';
-      const st = STYLE[c.grade] || STYLE['미가동'];
-      const dim = !F.filter || F.filter === c.grade ? '' : 'opacity:.18;';
-      const sel = selected && selected.code === code && selected.period === period ? 'outline:2px solid #2563eb;' : '';
-      const sub = PARTS.filter(([k]) => c[k] && ['이상', '주의'].includes(c[k].g)).map(([, n]) => n).join('·');
-      return `<td class="bl-cell" style="background:${st.bg};color:${st.fg};${dim}${sel}" ` +
-        `onclick="egcsLogTab.select('${esc(code)}','${period}')" title="${esc(code)} ${period} ${esc(c.grade)}` +
-        `${c.reasons.length ? ' — ' + esc(c.reasons.join(', ')) : ''}">` +
-        `<div class="bl-g">${esc(c.grade)}</div><div class="bl-sub">${esc(sub)}</div></td>`;
-    }).join('');
-    const maker = (shipByCode(code) || {}).egcs_maker || '';
-    return `<tr><td><b>${esc(code)}</b><div style="font-size:10px;color:#94a3b8">${esc(maker)}</div></td>${tds}</tr>`;
-  }).join('');
-  $('elMatrix').innerHTML = `<div style="overflow-x:auto"><table class="bl-matrix" style="min-width:900px"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+  $('elMatrix').innerHTML = '<header><h3>선박별 월 판정</h3><span class="muted">칸을 누르면 상세</span></header>' + matrixHtml({
+    year: F.year, ships: egcsShips(), maker: c => (shipByCode(c) || {}).egcs_maker,
+    cell: (code, period) => {
+      const c = ships[code] && ships[code].months[period];
+      if (!c) return null;
+      return { tone: TONE[c.grade] || 'off', text: c.grade,
+        sub: PARTS.filter(([k]) => c[k] && ['이상', '주의'].includes(c[k].g)).map(([, n]) => n).join('·'),
+        title: `${code} ${period} ${c.grade}${c.reasons.length ? ' — ' + c.reasons.join(', ') : ''}`,
+        dim: F.filter && F.filter !== c.grade, on: selected && selected.code === code && selected.period === period,
+        click: `egcsLogTab.select('${esc(code)}','${period}')` };
+    } }) + '<div class="lm-note">이상 = 실제 문제 · 주의 = 곧 문제 될 수 있음 · 점(·) = 자료 없음</div>';
 }
 
 function select(code, period) {
@@ -167,38 +181,19 @@ function renderDetail() {
   box.style.display = '';
   const th = requireTH('egcs_log');
   const stats = c.stats || {};
-  const cards = PARTS.map(([k, n]) => {
-    const p = c[k], t = STYLE[p.g] || STYLE['미가동'];
-    return `<div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;background:#fff">
-      <div style="background:${t.bg};color:${t.fg};padding:6px 12px;display:flex;justify-content:space-between;font-size:14px;font-weight:700">
-        <span>${n}</span><span>${t.icon} ${esc(p.g)}</span></div>
-      <div style="padding:2px 12px 10px">${p.g === '자료없음' ? '' : gauges(k, stats, th)}
-        ${p.why.length ? `<ul style="margin:8px 0 0;padding-left:16px;font-size:12px;color:#334155">${p.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
-      </div></div>`;
-  }).join('');
-  const months = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
-  const strip = PARTS.map(([k, n]) => `<tr><td style="padding:2px 8px 2px 0;font-size:12px;font-weight:700;white-space:nowrap">${n}</td>` +
-    months.map(m => {
-      const x = s.months[`${F.year}-${m}`], g = x && x[k] && x[k].g, t = g && STYLE[g];
-      const on = `${F.year}-${m}` === selected.period ? 'outline:2px solid #2563eb;' : '';
-      return `<td style="padding:1px"><div title="${+m}월 ${n} ${g || '자료 없음'}" style="height:22px;line-height:22px;text-align:center;border-radius:4px;` +
-        `font-size:12px;font-weight:700;${on}${t ? `background:${t.bg};color:${t.fg}` : 'background:#fafafa'}">${t ? t.icon : ''}</div></td>`;
-    }).join('') + '</tr>').join('');
+  const parts = PARTS.map(([k, n]) => `<div class="pt"><b>${n}</b><span class="lm-tag ${TONE[c[k].g] || 'off'}">${esc(c[k].g)}</span>` +
+    `<span>${esc(c[k].why.join(' · '))}</span></div>`).join('');
   const rows = valueRows(stats).map(r => `<tr>${r.map((v, i) =>
     `<td style="white-space:nowrap;${i ? 'text-align:right' : 'font-weight:700'}">${v}</td>`).join('')}</tr>`).join('');
   box.innerHTML = `
-  <div class="bl-head">
-    <b>${esc(selected.code)}</b> ${esc(selected.period)}
-    <span class="muted" style="font-size:11px">가동 ${num(stats.run_h, 0)}시간</span>
-    <div class="spacer"></div>
-    <button class="refresh-btn" onclick="egcsLogTab.close()">✕</button>
-  </div>
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;align-items:stretch">${cards}</div>
-  <div class="muted" style="font-size:11px;margin:6px 0 14px">초록 = 정상 범위 · 점 = 월 평균 (정지 중 SO2는 월 중앙값·월말 값 중 큰 값) · 진한 막대 = 대부분의 값</div>
-  <div style="max-width:720px;overflow-x:auto"><table style="width:100%;min-width:460px;table-layout:fixed;border-collapse:collapse">
-    <tr><td style="width:52px"></td>${months.map(m => `<td style="text-align:center;white-space:nowrap;padding:2px 0;font-size:11px;color:#64748b">${+m}월</td>`).join('')}</tr>${strip}</table></div>
-  <details style="margin-top:10px;font-size:12px"><summary style="cursor:pointer;color:#64748b">숫자로 보기</summary>
-    <div style="overflow-x:auto;max-width:720px"><table class="cal-table" style="width:100%"><thead><tr>${
+  <header><b>${esc(selected.code)}</b><span>${esc(selected.period)}</span>
+    <span class="muted">가동 ${num(stats.run_h, 0)}시간</span><div class="spacer"></div>
+    <button class="refresh-btn" onclick="egcsLogTab.close()">닫기</button></header>
+  <div class="pt-row">${parts}</div>
+  <div class="ch-grid">${charts(th).map(k => chart(k, s.months)).join('')}</div>
+  <div class="lm-note" style="border-top:0">초록 = 정상 범위 · 점 = 월 평균 (정지 중 SO2는 월 중앙값·월말 값 중 큰 값) · 회색 막대 = 대부분의 값 · 빨간 점 = 범위 밖</div>
+  <details><summary>숫자로 보기</summary>
+    <div style="overflow-x:auto"><table class="cal-table"><thead><tr>${
       ['항목', '평균', '대부분 범위', '초과 비율', '최장 연속', '최저 / 최대'].map((h, i) => `<th${i ? ' style="text-align:right"' : ''}>${h}</th>`).join('')
     }</tr></thead><tbody>${rows}</tbody></table></div>${
       c.notes.length ? `<div class="muted" style="margin-top:6px">참고: ${esc(c.notes.join(' · '))}</div>` : ''}</details>`;
@@ -206,6 +201,6 @@ function renderDetail() {
 
 function close() { selected = null; $('elDetail').style.display = 'none'; renderMatrix(); }
 
-window.egcsLogTab = { select, close };
+window.egcsLogTab = { select, close, filter };
 
 export default { id: 'egcsLog', mount, refresh };

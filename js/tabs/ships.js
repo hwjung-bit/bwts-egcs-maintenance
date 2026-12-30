@@ -6,29 +6,24 @@ import { $, esc, toast, inlineEdit } from '../core/dom.js';
 let SUB = 'active';   // active | order | hidden
 
 function mount(root) {
-  root.innerHTML = '<div class="wrap" id="shipsRoot"></div>';
+  root.innerHTML = '<div class="filters" id="shBar"></div><div class="wrap"><section class="panel" id="shipsRoot"></section></div>';
 }
 
 function refresh() {
   const active = S.SHIPS.filter(s => !s.hidden).sort((a, b) => (a.sort_order || 999) - (b.sort_order || 999));
   const hidden = S.SHIPS.filter(s => s.hidden);
-  const tab = (id, label) => `<div class="tab${SUB === id ? ' active' : ''}" onclick="shipsTab.sub('${id}')">${label}</div>`;
-  const tabs = '<div style="display:flex;gap:4px;margin-bottom:12px">' +
-    tab('active', `선박 정보 (${active.length})`) + tab('order', '순서 설정') + tab('hidden', `숨김 (${hidden.length})`) + '</div>';
-  const head = (extra) =>
-    '<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px"><h3 style="margin:0">선박 관리</h3>' +
-    (extra || '') + '<div style="flex:1"></div>' +
-    (SUB !== 'order' ? '<button class="login-btn" onclick="shipsTab.add()" style="font-size:12px;padding:5px 12px">+ 선박 추가</button>' : '') +
-    '</div>';
+  const tab = (id, label) => `<button class="seg${SUB === id ? ' on' : ''}" onclick="shipsTab.sub('${id}')">${label}</button>`;
+  $('shBar').innerHTML = '<div class="segs">' +
+    tab('active', `선박 정보 ${active.length}`) + tab('order', '순서 설정') + tab('hidden', `숨김 ${hidden.length}`) + '</div>' +
+    `<span class="hint">${SUB === 'order' ? '순번을 고친 뒤 순서 저장' : '칸을 눌러 수정'}</span><div class="spacer"></div>` +
+    (SUB === 'order' ? '<button class="add-btn" onclick="shipsTab.saveOrder()">순서 저장</button>'
+      : '<button class="add-btn" onclick="shipsTab.add()">+ 선박 추가</button>');
 
   if (SUB === 'order') {
     const rows = active.map((s, idx) => '<tr>' +
       `<td style="width:60px;text-align:center"><input type="number" min="1" value="${idx + 1}" data-ship-order="${esc(s.code)}" style="width:50px;text-align:center;padding:4px;border:1px solid #d1d5db;border-radius:4px;font-size:13px"></td>` +
       `<td><b>${esc(s.code)}</b></td><td style="color:#64748b;font-size:12px">${esc(s.name || '')}</td></tr>`).join('');
-    $('shipsRoot').innerHTML = head() + tabs +
-      '<div style="margin-bottom:12px;display:flex;align-items:center;gap:12px">' +
-        '<span style="font-size:12px;color:#64748b">순번을 수정한 후 [순서 저장] 클릭</span>' +
-        '<button class="login-btn" onclick="shipsTab.saveOrder()" style="font-size:13px;padding:6px 20px">순서 저장</button></div>' +
+    $('shipsRoot').innerHTML =
       '<table style="width:auto"><thead><tr><th style="width:60px">순번</th><th style="width:60px">코드</th><th style="width:180px">선명</th></tr></thead><tbody>' + rows + '</tbody></table>';
     return;
   }
@@ -43,10 +38,10 @@ function refresh() {
       cell('name') + cell('teu') + cell('bwts_maker') + cell('bwts_as') + cell('egcs_maker') + cell('wms') + cell('cems') + cell('wms_note', true) +
       `<td style="text-align:center"><button onclick="shipsTab.toggleHidden('${c}')" style="background:none;border:none;cursor:pointer;font-size:12px;color:#64748b;white-space:nowrap" title="${s.hidden ? '복원' : '숨김'}">${s.hidden ? '복원' : '숨김'}</button></td></tr>`;
   }).join('');
-  $('shipsRoot').innerHTML = head('<span style="font-size:12px;color:#64748b">셀 클릭 수정</span>') + tabs +
+  $('shipsRoot').innerHTML =
     // width:auto + table-layout:fixed — 헤더 폭을 그대로 쓰고 창이 넓어도 늘어나지 않는다
-    '<table style="width:auto;table-layout:fixed"><thead><tr><th style="width:40px">#</th><th style="width:50px">코드</th><th style="width:160px">선명</th><th style="width:60px">TEU</th>' +
-    '<th style="width:90px">BWTS</th><th style="width:90px">BWTS A/S</th><th style="width:90px">EGCS</th><th style="width:70px">WMS</th><th style="width:80px">CEMS</th><th style="width:560px">리마크</th><th style="width:52px"></th></tr></thead><tbody>' + rows + '</tbody></table>';
+    '<table style="table-layout:fixed"><thead><tr><th style="width:40px">#</th><th style="width:50px">코드</th><th style="width:160px">선명</th><th style="width:60px">TEU</th>' +
+    '<th style="width:90px">BWTS</th><th style="width:90px">BWTS A/S</th><th style="width:90px">EGCS</th><th style="width:70px">WMS</th><th style="width:80px">CEMS</th><th>리마크</th><th style="width:52px"></th></tr></thead><tbody>' + rows + '</tbody></table>';
 }
 
 function sub(id) { SUB = id; refresh(); }

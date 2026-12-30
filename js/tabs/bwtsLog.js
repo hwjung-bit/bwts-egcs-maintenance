@@ -10,19 +10,12 @@ import { $, esc, toast } from '../core/dom.js';
 import { getShipOrder, shipByCode } from '../shared/ships.js';
 import { requireTH } from '../shared/thresholds.js';
 import { buildGuidance, sessionTableText } from '../shared/bwtsGuidance.js';
-import { go } from '../core/router.js';
+import { go, fixStickyHeaders } from '../core/router.js';
 import { renderDiag } from './bwtsLogDiag.js';
+import { statCards, matrixHtml, todoHtml } from '../shared/logView.js';
 
 export const GRADES = ['운전양호', '점검필요', '수리후정상', '미운전', '미수신', '데이터불량', '판독실패'];
-const STYLE = {
-  '운전양호':   { bg: '#E8F5E9', fg: '#2E7D32', dot: '#4CAF50' },
-  '점검필요':   { bg: '#FFF3E0', fg: '#E65100', dot: '#FF9800' },
-  '수리후정상': { bg: '#E3F2FD', fg: '#1565C0', dot: '#42A5F5' },
-  '미운전':     { bg: '#F5F5F5', fg: '#757575', dot: '#9E9E9E' },
-  '미수신':     { bg: '#FFEBEE', fg: '#C62828', dot: '#F44336' },
-  '데이터불량': { bg: '#F3E5F5', fg: '#6A1B9A', dot: '#9C27B0' },
-  '판독실패':   { bg: 'repeating-linear-gradient(135deg,#FFF9C4 0 6px,#FFE082 6px 12px)', fg: '#7A5C00', dot: '#FDD835' },
-};
+const TONE = { '운전양호': 'ok', '점검필요': 'warn', '수리후정상': 'info', '미운전': 'off', '미수신': 'bad', '데이터불량': 'data', '판독실패': 'data' };
 const REVIEW_MARK = { requested: '?', reviewed: '✓', overridden: '✎', escalated: '⚑' };
 const COLS = 'ship_code,period,grade,grade_rule,grade_reasons,reception,ballast_count,deballast_count,op_days,' +
   'tro_b_avg,tro_b_min,tro_d_max,tro_b_in_range,tro_d_compliant,trip_count,alarm_count,integrity,chattering,' +
@@ -115,6 +108,7 @@ const VALVE_SVG = color =>
 
 function mount(root) {
   root.innerHTML = `
+  <div class="stats" id="blStats"></div>
   <div class="filters" id="blFilters">
     <select id="blYear"></select>
     <span id="blChips" style="display:flex;gap:4px;flex-wrap:wrap"></span>
@@ -130,12 +124,11 @@ function mount(root) {
     <span class="count" id="blCnt"></span>
   </div>
   <div class="wrap">
-    <div id="blMatrix"></div>
-    <div id="blDetail" class="bl-detail" style="display:none"></div>
-    <div style="margin-top:8px;color:#94a3b8;font-size:11px">
-      셀 클릭 → 상세·재검토 · 표시 등급 = 검토 후 등급(있으면) 또는 자동 판정 ·
-      빗금 = 판독실패(파서가 못 읽은 것으로 의심 — 미운전 아님) · ⚙ 밸브 채터링(참고, 등급 무관) · ? 재검토 요청 중 · ✓ 검토 완료 · ✎ 등급 수정됨 ·
-      갱신: <code>pipelines/bwts_log/run.py</code></div>
+    <div class="log-top">
+      <section class="panel" id="blMatrix"></section>
+      <section class="panel" id="blTodo"></section>
+    </div>
+    <section id="blDetail" class="panel bl-detail" style="display:none"></section>
   </div>`;
   $('blYear').onchange = e => { F.year = e.target.value; loadYear().then(renderAll); };
   $('blReload').onclick = () => { loadedYear = null; loadYear().then(renderAll); };
@@ -176,22 +169,20 @@ function renderAll() {
     if (r.review_status === 'escalated') esc_++;
     if (r.review_status !== 'auto') rev++;
   });
-  // 등급별 칩을 한 줄로 늘어놓으면 화면 폭을 다 먹는다 — 드롭다운 하나로.
+  $('blStats').innerHTML = statCards([{ key: '', label: '전체', n: ROWS.length },
+    ...GRADES.filter(g => cnt[g] || g !== '판독실패').map(g => ({ key: g, label: g, n: cnt[g] || 0 }))], F.filter, 'bwtsLogTab.filter');
   const opt = (key, label, n) =>
     `<option value="${key}"${F.filter === key ? ' selected' : ''}>${label} (${n})</option>`;
   $('blChips').innerHTML =
-    `<select id="blFilterSel" onchange="bwtsLogTab.filter(this.value)" title="등급·검토 상태로 걸러보기">`
-    + opt('', '전체', ROWS.length)
-    + GRADES.map(g => opt(g, g, cnt[g] || 0)).join('')
-    + opt('requested', '? 재검토 대기', req)
-    + opt('escalated', '⚑ 확인요청', esc_)
+    `<select id="blFilterSel" onchange="bwtsLogTab.filter(this.value)" title="검토 상태로 걸러보기">`
+    + '<option value="">검토 상태 전체</option>'
+    + opt('requested', '재검토 대기', req)
+    + opt('escalated', '확인요청', esc_)
     + opt('reviewed', '검토·수정됨', rev)
     + '</select>';
-  const bl = requireTH('bwts_log');
-  $('blCnt').innerHTML = `${ROWS.length} vessel-months`
-    + `<span class="muted" style="margin-left:10px;font-size:11px">`
-    + `${VALVE_SVG('#dc2626')} 채터링 심각(${bl.chatter_severe_min_events}회+) · `
-    + `${VALVE_SVG('#ea580c')} 주의(${bl.chatter_report_min_events}~) · ⚙ 참고표시 · ⚑ 확인요청</span>`;
+  $('blCnt').textContent = '';
+  renderTodo();
+  fixStickyHeaders();   // strip is filled after the async load
   renderMatrix();
   if (selected) renderDetail();
 }
@@ -204,45 +195,49 @@ function matches(r) {
   return disp(r) === F.filter;
 }
 
+// Newest month with rows: ships whose grade needs a look
+function renderTodo() {
+  const m = ROWS.reduce((a, r) => (r.period > a ? r.period : a), '');
+  if (!m) { $('blTodo').innerHTML = todoHtml('확인할 선박', '', [], '자료 없음'); return; }
+  const rank = { '미수신': 0, '점검필요': 1, '데이터불량': 2, '판독실패': 3 };
+  const order = getShipOrder();
+  const rows = ROWS.filter(r => r.period === m && disp(r) in rank)
+    .sort((a, b) => rank[disp(a)] - rank[disp(b)] || order.indexOf(a.ship_code) - order.indexOf(b.ship_code))
+    .map(r => ({ code: r.ship_code, tone: TONE[disp(r)], label: disp(r), text: (r.grade_reasons || []).join(' / '),
+      click: `bwtsLogTab.select('${esc(r.ship_code)}','${esc(m)}')` }));
+  $('blTodo').innerHTML = todoHtml(`${+m.slice(5)}월 확인할 선박`, `${rows.length}척`, rows, '문제 선박 없음');
+}
+
 function renderMatrix() {
   if (!ROWS.length) {
     $('blMatrix').innerHTML = `<div class="loading">${F.year}년 분석 데이터 없음 — run.py 실행 필요</div>`;
     return;
   }
+  const bl = requireTH('bwts_log');
   const byKey = {};
   ROWS.forEach(r => { byKey[r.ship_code + '|' + r.period] = r; });
-  const months = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
-  const ships = getShipOrder().filter(c => ROWS.some(r => r.ship_code === c) || true);
-  const head = '<tr><th style="width:56px">선박</th>' + months.map(m => `<th style="text-align:center">${+m}월</th>`).join('') + '</tr>';
-  const body = ships.map(code => {
-    const s = shipByCode(code);
-    const tds = months.map(m => {
-      const r = byKey[code + '|' + F.year + '-' + m];
-      if (!r) return '<td class="bl-cell bl-empty"></td>';
-      const g = disp(r);
-      const st = STYLE[g] || STYLE['미수신'];
-      const dim = matches(r) ? '' : 'opacity:.18;';
-      const sel = selected && selected.ship_code === r.ship_code && selected.period === r.period ? 'outline:2px solid #2563eb;' : '';
-      const mark = REVIEW_MARK[r.review_status] || '';
-      // 칸에는 등급 · 수신 여부 · BWTS 본체 문제 개수만. 밸브 채터링 같은
-      // 부수 문제는 숫자에 넣지 않는다 — 세부는 칸을 눌러 상세에서 본다.
+  $('blMatrix').innerHTML = '<header><h3>선박별 월 판정</h3><span class="muted">칸을 누르면 상세·재검토</span></header>' + matrixHtml({
+    year: F.year, ships: getShipOrder(), maker: c => (shipByCode(c) || {}).bwts_maker,
+    cell: (code, period) => {
+      const r = byKey[code + '|' + period];
+      if (!r) return null;
+      const g = disp(r), recv = recvOf(r), mark = REVIEW_MARK[r.review_status] || '';
+      // 칸에는 등급 · 수신 이상 · BWTS 본체 문제 개수만. 세부는 칸을 눌러 상세에서 본다.
       const sub = g === '미수신' ? '' :
-        [recvOf(r), issueCount(r) ? `문제 ${issueCount(r)}` : ''].filter(Boolean).join(' · ');
-      const fl = flagsOf(r);
-      const flag = fl.length ? ` <span class="bl-flag" title="${esc(fl.join(', '))}">⚙</span>` : '';
-      const ch = chatterOf(r);
-      const valve = ch
-        ? ` <span title="밸브 채터링 ${ch.level} — ${esc(ch.valves.map(v => v.valve + ' ' + v.chatter_events + '회').join(', '))}">`
-          + VALVE_SVG(ch.level === '심각' ? '#dc2626' : '#ea580c') + '</span>'
-        : '';
-      const ft = fuTaskOfCell(code, r.period);
-      const fu = ft ? ` <span class="bl-mark" title="후처리 업무: ${esc(ft.title || ft.id)} — ${esc(ft.status)}">${ft.status === '완료' ? '☑' : '☐'}</span>` : '';
-      return `<td class="bl-cell" style="background:${st.bg};color:${st.fg};${dim}${sel}" onclick="bwtsLogTab.select('${esc(r.ship_code)}','${esc(r.period)}')" title="${esc(code)} ${esc(r.period)} ${esc(g)}${r.grade !== g ? ' (자동: ' + esc(r.grade) + ')' : ''}">` +
-        `<div class="bl-g">${esc(g)}${mark ? ' <span class="bl-mark">' + mark + '</span>' : ''}${flag}${valve}${fu}</div><div class="bl-sub">${esc(sub)}</div></td>`;
-    }).join('');
-    return `<tr><td><b>${esc(code)}</b><div style="font-size:10px;color:#94a3b8">${esc(s ? (s.bwts_maker || '') : '')}</div></td>${tds}</tr>`;
-  }).join('');
-  $('blMatrix').innerHTML = `<div style="overflow-x:auto"><table class="bl-matrix"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+        [recv === '수신' ? '' : recv, issueCount(r) ? `문제 ${issueCount(r)}` : ''].filter(Boolean).join(' · ');
+      const ch = chatterOf(r), ft = fuTaskOfCell(code, period), fl = flagsOf(r);
+      const extra = (mark ? ` <span class="bl-mark">${mark}</span>` : '')
+        + (ch ? ' ' + VALVE_SVG(ch.level === '심각' ? '#dc2626' : '#d97706') : '')
+        + (ft ? ` <span class="bl-mark">${ft.status === '완료' ? '☑' : '☐'}</span>` : '');
+      const title = [`${code} ${period} ${g}${r.grade !== g ? ' (자동: ' + r.grade + ')' : ''}`,
+        ch ? `밸브 채터링 ${ch.level}: ${ch.valves.map(v => v.valve + ' ' + v.chatter_events + '회').join(', ')}` : '',
+        fl.length ? '참고: ' + fl.join(', ') : '',
+        ft ? `후처리 업무: ${ft.title || ft.id} (${ft.status})` : ''].filter(Boolean).join('\n');
+      return { tone: TONE[g] || 'bad', text: g, sub, extra, title, dim: !matches(r),
+        on: selected && selected.ship_code === r.ship_code && selected.period === r.period,
+        click: `bwtsLogTab.select('${esc(r.ship_code)}','${esc(r.period)}')` };
+    } }) + `<div class="lm-note">${VALVE_SVG('#dc2626')} 밸브 채터링 심각(${bl.chatter_severe_min_events}회 이상) · ${VALVE_SVG('#d97706')} 주의(${bl.chatter_report_min_events}회 이상) · `
+    + '✓ 검토 완료 · ✎ 등급 수정 · ? 재검토 요청 중 · ⚑ 확인요청 · ☐ 후처리 진행 · ☑ 후처리 완료 · 점(·) = 자료 없음</div>';
 }
 
 /* ===== 후처리 섹션 (상세 패널) ===== */
@@ -302,7 +297,6 @@ async function renderDetail() {
   if (!r) { box.style.display = 'none'; return; }
   box.style.display = '';
   const g = disp(r);
-  const st = STYLE[g] || STYLE['미수신'];
   const num = v => v == null ? '—' : (+v).toFixed(2);
   const reasons = (r.grade_reasons || []).map(x => `<li>${esc(x)}</li>`).join('') || '<li class="muted">—</li>';
   const fl = flagsOf(r);
@@ -316,7 +310,7 @@ async function renderDetail() {
        <div>${esc(r.review_note || '')}</div><div class="muted" style="font-size:11px">${esc(r.reviewed_by || '')} ${r.reviewed_at ? esc(r.reviewed_at.slice(0, 16).replace('T', ' ')) : ''}</div></div>` : '';
   box.innerHTML = `
   <div class="bl-head">
-    <span class="bl-badge" style="background:${st.bg};color:${st.fg}">${esc(g)}</span>
+    <span class="lm-tag ${TONE[g] || 'bad'}">${esc(g)}</span>
     <b>${esc(r.ship_code)}</b> ${esc(r.period)}
     ${r.grade !== g ? `<span class="muted">자동 판정: ${esc(r.grade)}</span>` : ''}
     ${r.grade_rule && r.grade_rule !== r.grade ? `<span class="muted">룰 판정: ${esc(r.grade_rule)}</span>` : ''}
@@ -324,11 +318,11 @@ async function renderDetail() {
     <div class="spacer"></div>
     <button class="add-btn" onclick="bwtsLogTab.issueMail('ko')"
       title="이 달 등급 사유로 본선에 확인 요청 메일">본선 메일</button>
-    <button class="add-btn" onclick="bwtsLogTab.issueMail('ko_en')"
+    <button class="refresh-btn" onclick="bwtsLogTab.issueMail('ko_en')"
       title="한글+영문 병기">한/영</button>
     <button class="refresh-btn" onclick="bwtsLogTab.reanalyze()"
       title="이 선박·월만 다시 분석 — 로컬 Claude Code 가 열린다">재분석</button>
-    <button class="add-btn" onclick="bwtsLogTab.requestReview()">? 재검토 요청</button>
+    <button class="refresh-btn" onclick="bwtsLogTab.requestReview()">? 재검토 요청</button>
     <button class="refresh-btn" onclick="bwtsLogTab.override()">✎ 등급 수정</button>
     <button class="refresh-btn" onclick="bwtsLogTab.close()">✕</button>
   </div>
@@ -400,7 +394,7 @@ async function renderDetail() {
 }
 
 function close() { selected = null; $('blDetail').style.display = 'none'; renderMatrix(); }
-function filter(k) { F.filter = k; renderAll(); }
+function filter(k) { F.filter = F.filter === k ? '' : k; renderAll(); }
 
 /* ===== 채터링 목록 — 월·선박으로 좁혀 보고, 그대로 메일에 붙인다 ===== */
 const CH = { month: '', ship: '', view: 'detail', lang: 'ko', picked: new Set() };

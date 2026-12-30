@@ -15,19 +15,14 @@ const URL = 'archive/bsr/index.html';
 
 function mount(root) {
   root.innerHTML = `
-    <div class="filters" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <b>BSR 분석</b>
-      <span class="muted" id="bsrStamp" style="font-size:12px"></span>
-      <div style="flex:1"></div>
+    <div class="filters">
       <button class="refresh-btn" id="bsrRun"
-        title="새로 들어온 BSR만 읽어 대시보드 재생성·게시 (Claude 안 씀) — kmtcfolder 등록된 PC에서만 작동">▶ 지금 분석</button>
+        title="새로 들어온 BSR만 읽어 대시보드 재생성·게시 (Claude 안 씀) — kmtcfolder 등록된 PC에서만 작동">지금 분석</button>
       <button class="refresh-btn" id="bsrReload">새로고침</button>
-      <a href="${URL}" target="_blank" rel="noopener" class="btn">↗ 새 창</a>
+      <a href="${URL}" target="_blank" rel="noopener" class="btn">새 창</a>
+      <span class="count">매주 화 14:30 자동 갱신 <span id="bsrStamp"></span></span>
     </div>
-    <iframe id="bsrFrame" title="BSR 대시보드"
-      style="width:100%;height:calc(100vh - 170px);min-height:600px;border:1px solid #e2e8f0;border-radius:8px;background:#fff"></iframe>
-    <div class="muted" style="font-size:11px;margin-top:6px">
-      매주 화 14:30 자동 갱신 (내 PC 스케줄러) · ▶ 지금 분석으로 즉시 갱신. 실측·장부·포켓/쇼트·실측 비중·장부 적용 비중.</div>`;
+    <div class="wrap"><iframe id="bsrFrame" title="BSR 대시보드" style="height:calc(100vh - var(--top-th,180px));min-height:600px"></iframe></div>`;
   $('bsrReload').onclick = load;
   $('bsrRun').onclick = run;
 }
@@ -44,7 +39,7 @@ async function load() {
   try {
     const r = await fetch(`${URL}?t=${t}`, { method: 'HEAD', cache: 'no-store' });
     const lm = r.headers.get('last-modified');
-    $('bsrStamp').textContent = lm ? `게시: ${new Date(lm).toLocaleString('ko-KR')}` : '';
+    $('bsrStamp').textContent = lm ? `· 게시 ${new Date(lm).toLocaleString('ko-KR')}` : '';
   } catch (e) {
     $('bsrStamp').textContent = '';
   }

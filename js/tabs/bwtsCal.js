@@ -7,6 +7,7 @@ import { daysUntil, addMonths, dLabel } from '../shared/dates.js';
 import { getShipOrder, shipByCode, ensureDatalists, normalizeShipCode } from '../shared/ships.js';
 import { gmailDraft, preloadGmail } from '../shared/gmailDraft.js';
 import { loadShipCalls, shipCallsReady, nextCalls, TARGET_LABEL } from '../shared/shipCalls.js';
+import { statCards } from '../shared/logView.js';
 
 const SORT = { key: 'status', dir: 1 };   // key: ship|maker|status
 const CERT_FOLDER = 'https://drive.google.com/drive/folders/18RwNxrsoGR4qGu1MKcHMeRFlFsCLAooA';
@@ -32,7 +33,8 @@ export function bwtsLevel(days) {
 
 function mount(root) {
   preloadGmail();
-  root.innerHTML = '<div class="wrap" id="bwtsCalRoot"></div>' +
+  root.innerHTML = '<div class="stats" id="bcStats"></div><div class="filters" id="bcFilters"></div>' +
+    '<div class="wrap"><section class="panel" id="bwtsCalRoot"></section></div>' +
     '<div id="bwtsCalUpload"><div class="box">' +
     '<h3>검교정 파일 저장</h3>' +
     '<div class="row">' +
@@ -149,6 +151,9 @@ async function submitUpload() {
   }
 }
 
+let LV = '';   // expired | soon | ok
+function level(k) { LV = LV === k ? '' : k; refresh(); }
+
 function toggleSort(key) {
   if (SORT.key === key) SORT.dir *= -1; else { SORT.key = key; SORT.dir = 1; }
   refresh();
@@ -173,11 +178,13 @@ function refresh() {
     return v * SORT.dir;
   });
   let expCnt = 0, soonCnt = 0, okCnt = 0;
-  const rows = enriched.map(({ c }) => {
+  const rows = enriched.map(({ c, days: d0 }) => {
+    const lv0 = bwtsLevel(d0 === 9999 ? null : d0).lv;
     const due = bwtsDue(c);
     const days = due ? daysUntil(due) : null;
     const { lv, label } = bwtsLevel(days);
     if (lv === 'expired') expCnt++; else if (lv === 'soon') soonCnt++; else if (lv === 'ok') okCnt++;
+    if (LV && lv0 !== LV) return '';
     const eid = esc(c.id || c.ship_code);
     const s = shipByCode(c.ship_code);
     const shipName = s ? (s.name || '') : '';
@@ -197,17 +204,14 @@ function refresh() {
       `<td><span style="font-size:11px;color:#94a3b8" class="edit-cell" onclick="bwtsCalTab.editNote('${eid}',this)" title="클릭하여 비고 수정">${esc(c.note || '')}</span></td></tr>`;
   }).join('');
   const arrow = k => SORT.key === k ? (SORT.dir > 0 ? ' ▲' : ' ▼') : '';
+  $('bcStats').innerHTML = statCards([{ key: '', label: '전체', n: enriched.length }, { key: 'expired', label: '만료', n: expCnt },
+    { key: 'soon', label: '임박', n: soonCnt }, { key: 'ok', label: '정상', n: okCnt }], LV, 'bwtsCalTab.level');
+  $('bcFilters').innerHTML =
+    `<a href="${CERT_FOLDER}" target="_blank" class="btn" title="Google Drive CERT 폴더 열기">CERT 폴더</a>` +
+    '<button onclick="bwtsCalTab.openUpload()" class="btn" title="CERT·서비스레포트·SAFETY ALARM TEST 파일을 Drive 에 자동 저장">파일 저장</button>' +
+    `<button onclick="bwtsCalTab.techcrossMail()" class="btn" title="체크한 선박으로 테크로스 검교정 요청 메일을 Gmail 임시보관함에 바로 작성">테크로스 요청 <span id="tcCnt">(${PICK.size}척)</span></button>` +
+    `<span class="count">검교정 주기 ${th.interval_months}개월 · 임박 ${th.soon_days}일 · 날짜 클릭하여 수정</span>`;
   $('bwtsCalRoot').innerHTML =
-    '<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap">' +
-      `<div style="font-size:12px;color:#64748b">검교정 주기 ${th.interval_months}개월 · 임박 ${th.soon_days}일 · 날짜 클릭하여 수정</div>` +
-      `<a href="${CERT_FOLDER}" target="_blank" class="btn" title="Google Drive CERT 폴더 열기">CERT 폴더</a>` +
-      '<button onclick="bwtsCalTab.openUpload()" class="btn" title="CERT·서비스레포트·SAFETY ALARM TEST 파일을 Drive 에 자동 저장">파일 저장</button>' +
-      `<button onclick="bwtsCalTab.techcrossMail()" class="btn" title="체크한 선박으로 테크로스 검교정 요청 메일을 Gmail 임시보관함에 바로 작성">테크로스 요청 <span id="tcCnt">(${PICK.size}척)</span></button>` +
-      '<div style="margin-left:auto;display:flex;gap:6px">' +
-        `<span class="pill lv-expired" style="font-size:11px;padding:3px 8px">만료 ${expCnt}</span>` +
-        `<span class="pill lv-soon" style="font-size:11px;padding:3px 8px">임박 ${soonCnt}</span>` +
-        `<span class="pill lv-ok" style="font-size:11px;padding:3px 8px">정상 ${okCnt}</span>` +
-      '</div></div>' +
     '<table class="cal-table"><thead><tr>' +
       '<th style="width:34px;text-align:center"><input type="checkbox" title="전체 선택/해제" onchange="bwtsCalTab.pickAll(this.checked)"></th>' +
       `<th style="cursor:pointer" onclick="bwtsCalTab.sort('ship')">선박${arrow('ship')}</th>` +
@@ -349,6 +353,6 @@ function techcrossMail() {
   gmailDraft({ to: TC_TO, cc: TC_CC, subject: TC_SUBJECT, html: techcrossHtml(items, sub) });
 }
 
-window.bwtsCalTab = { sort: toggleSort, editDate, editNote, openUpload, closeUpload, submitUpload, removeFile, setKind, techcrossMail, pick, pickAll };
+window.bwtsCalTab = { level, sort: toggleSort, editDate, editNote, openUpload, closeUpload, submitUpload, removeFile, setKind, techcrossMail, pick, pickAll };
 
 export default { id: 'bwtsCal', mount, refresh };
