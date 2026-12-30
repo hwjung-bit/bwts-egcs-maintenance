@@ -48,7 +48,7 @@ def main():
     p = build()
     for c, v in p["ships"].items():
         for m, x in sorted(v["months"].items()):
-            print(c, m, x["grade"], "|", *(x[k]["g"] for k in ("cems", "wms1", "wms2")), "|", " / ".join(x["reasons"]))
+            print(c, m, x["grade"], "|", *(x[k]["g"] for k in ("cems", "ph", "pah", "turb")), "|", " / ".join(x["reasons"]))
     if a.dry_run:
         return
     from publish_supabase import get_client

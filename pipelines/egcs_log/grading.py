@@ -3,7 +3,7 @@
 A single max/min value never decides a grade.  Order of evidence: average and
 median -> 5~95% range -> share of rows outside the limit -> longest continuous
 run.  Short bursts (< spike_h) with a normal average are kept as "순간 튐" notes.
-Row keys: t ME SO2 CO2 RATIO FLOW INT PH PAH TURB PH1 TURB1 NOTCOMP ECA.
+Row keys: t ME SO2 CO2 RATIO FLOW INT PH PAH TURB NOTCOMP ECA (water = scrubber outlet).
 All limits come from contracts/thresholds.json -> egcs_log.
 """
 import json
@@ -13,6 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TH = json.loads((ROOT / "contracts" / "thresholds.json").read_text(encoding="utf-8"))["egcs_log"]
+WATER = {"ph": "PH", "pah": "PAH", "turb": "TURB"}
+LABEL = {"cems": "CEMS", "ph": "pH", "pah": "PAH", "turb": "탁도"}
 RANK = {"이상": 3, "검토필요": 2, "정상": 1}
 
 
@@ -80,21 +82,21 @@ def month_stats(rs):
         tin = [r["INT"] for r in run if r.get("INT") is not None and g(r, "CO2", 99) < .5]
         if tin:
             s["tin"] = round(st.median(tin), 1)
+        over = {"pah": lambda r: g(r, "PAH") > TH["pah_ref"], "turb": lambda r: g(r, "TURB") > TH["turb_ref"]}
         if "NOTCOMP" in rs[0]:
-            s["notcomp"] = outside(run, rt, dt, lambda r: r["NOTCOMP"])
-        for name, ph, pah, tb in (("wms1", "PH1", None, "TURB1"), ("wms2", "PH", "PAH", "TURB")):
-            w = {}
-            for key, col, bad in (("ph", ph, lambda v: v <= 0 or v > TH["ph_out_max"]),
-                                  ("pah", pah, lambda v: v > TH["pah_ref"]), ("turb", tb, lambda v: v > TH["turb_ref"])):
-                d = col and dist([r.get(col) for r in run])
-                if d:
-                    w[key] = d
-                    w[key + "_over"] = outside(run, rt, dt, lambda r: r.get(col) is not None and bad(r[col]))
-                    w[key + "_zero"] = round(sum(g(r, col, 1) <= 0 for r in run) / len(run), 3)
-            if w.get("turb"):
-                w["turb_sat"] = round(sum(g(r, tb) >= TH["turb_sat"] - 1 for r in run) / len(run), 3)
-            if w:
-                s[name] = w
+            # the unit's own verdict covers gas and water: charge water-caused rows to that water value
+            nc = {k: outside(run, rt, dt, lambda r, f=f: r["NOTCOMP"] and f(r)) for k, f in over.items()}
+            nc["cems"] = outside(run, rt, dt, lambda r: r["NOTCOMP"] and not any(f(r) for f in over.values()))
+            s["notcomp"] = nc
+        bad = {"ph": lambda r: r.get("PH") is not None and (r["PH"] <= 0 or r["PH"] > TH["ph_out_max"]), **over}
+        for key, col in WATER.items():
+            d = dist([r.get(col) for r in run])
+            if d:
+                s[key] = d
+                s[key + "_over"] = outside(run, rt, dt, bad[key])
+                s[key + "_zero"] = round(sum(g(r, col, 1) <= 0 for r in run) / len(run), 3)
+        if "turb" in s:
+            s["turb_sat"] = round(sum(g(r, "TURB") >= TH["turb_sat"] - 1 for r in run) / len(run), 3)
     return s
 
 
@@ -126,8 +128,9 @@ def grade_cems(s):
             notes.append(f"비율 순간 튐 {o['n']}회 (평균 {d['avg']:.1f})")
         else:
             add(lv, f"비율 {TH['ratio_global']} 초과 {pc(o['share'])}")
-    for k, lbl in (("eca_over", f"ECA 비율 {TH['ratio_eca']} 초과"), ("notcomp", "장비 판정 Not in Compliance")):
+    for k, lbl in (("eca_over", f"ECA 비율 {TH['ratio_eca']} 초과"), ("notcomp", "장비 부적합 판정")):
         o = s.get(k)
+        o = o.get("cems") if o and k == "notcomp" else o
         if o and o["rows"]:
             lv = level(o)
             (notes.append(f"{lbl} 순간 {o['n']}회") if lv == "정상" else
@@ -150,54 +153,50 @@ def grade_cems(s):
     return worst(a), [t for _, t in sorted(a, key=lambda x: -RANK[x[0]])], notes
 
 
-def grade_wms(w, inlet=False):
+def grade_water(s, k):
+    """Discharge water value k: ph / pah / turb."""
     a, notes = [], []
-    if "ph" in w:
-        d, o = w["ph"], w["ph_over"]
-        p = w.get("pah")
+    lbl, d, o = LABEL[k], s[k], s[k + "_over"]
+    if k == "ph":
+        p = s.get("pah")
         swap = o["share"] >= TH["warn_share"] and p and 3 <= p["p5"] and p["p95"] <= 8
-        t = "pH·PAH 값 뒤바뀜 의심" if swap else f"pH 비정상 값 {pc(o['share'])}"
         if o["share"] >= TH["warn_share"]:
-            a.append(("이상" if o["share"] >= TH["invalid_share"] else "검토필요", t))
-        elif o["rows"]:
-            notes.append(f"pH 순간 튐 {o['n']}회 (평균 {d['avg']:.1f})")
-    for k, lbl, lim in (("pah", "PAH", TH["pah_ref"]), ("turb", "탁도", TH["turb_ref"])):
-        if k not in w:
-            continue
-        # turb_ref is a discharge limit, so inlet water is not judged against it
-        o, d = w[k + "_over"], w[k]
-        if k == "turb" and w["turb_sat"] >= TH["warn_share"]:
-            a.append(("이상", f"탁도 {TH['turb_sat']} 포화 {pc(w['turb_sat'])}"))
-        elif inlet:
-            pass
+            a.append(("이상" if o["share"] >= TH["invalid_share"] else "검토필요",
+                      "PAH와 값 뒤바뀜 의심" if swap else f"비정상 값 {pc(o['share'])}"))
+    else:
+        if k == "pah" and "ph" in s and s["ph_over"]["share"] >= TH["warn_share"] and 3 <= d["p5"] and d["p95"] <= 8:
+            a.append(("이상" if s["ph_over"]["share"] >= TH["invalid_share"] else "검토필요", "pH와 값 뒤바뀜 의심"))
+        nc = (s.get("notcomp") or {}).get(k)
+        lim = TH[k + "_ref"]
+        if k == "turb" and s["turb_sat"] >= TH["warn_share"]:
+            a.append(("이상", f"{TH['turb_sat']} 포화 {pc(s['turb_sat'])}"))
+        elif nc and level(nc) != "정상":
+            a.append((level(nc), f"{lim} 초과 {pc(o['share'])} (장비 부적합 판정)"))
         elif o["share"] >= TH["share_warn"] or o["long_h"] >= TH["long_h"]:
-            a.append(("검토필요", f"{lbl} {lim} 초과 {pc(o['share'])}"))
-        elif o["rows"]:
-            notes.append(f"{lbl} 순간 튐 {o['n']}회 (평균 {d['avg']:.1f})")
-        if w[k + "_zero"] >= TH["invalid_share"]:
-            a.append(("검토필요", f"{lbl} 0 이하 {pc(w[k + '_zero'])}"))
-    for k, lbl in (("ph", "pH"), ("pah", "PAH"), ("turb", "탁도")):
-        if k in w and w[k]["p5"] == w[k]["p95"] and w[k + "_zero"] < TH["invalid_share"]:
-            a.append(("검토필요", f"{lbl} {w[k]['med']} 고정"))
+            a.append(("검토필요", f"{lim} 초과 {pc(o['share'])}"))
+        if s[k + "_zero"] >= TH["invalid_share"]:
+            a.append(("검토필요", f"0 이하 {pc(s[k + '_zero'])}"))
+    if d["p5"] == d["p95"] and s[k + "_zero"] < TH["invalid_share"]:
+        a.append(("검토필요", f"{d['med']} 고정"))
+    if o["rows"] and not a:
+        notes.append(f"{lbl} 순간 튐 {o['n']}회 (평균 {d['avg']:.1f})")
     return worst(a), [t for _, t in sorted(a, key=lambda x: -RANK[x[0]])], notes
 
 
 def grade_month(s):
-    """-> {grade, cems, wms1, wms2, reasons, notes}; a part is {g, why}."""
+    """-> {grade, cems, ph, pah, turb, reasons, notes}; a part is {g, why}."""
     g, why, notes = grade_cems(s)
     idle = s["run_h"] < TH["min_run_h"]
     out = {"cems": {"g": "미가동" if idle and g == "정상" else g, "why": why}}
-    for k in ("wms1", "wms2"):
-        if k not in s:
-            out[k] = {"g": "미가동" if k == "wms2" and not s["run"] else "자료없음", "why": []}
-        elif idle:
+    for k in WATER:
+        if idle:
             out[k] = {"g": "미가동", "why": []}
+        elif k not in s:
+            out[k] = {"g": "자료없음", "why": []}
         else:
-            wg, ww, wn = grade_wms(s[k], k == "wms1")
+            wg, ww, wn = grade_water(s, k)
             out[k] = {"g": wg, "why": ww}
-            notes += [f"{'WMS-1' if k == 'wms1' else 'WMS-2'} {x}" for x in wn]
-    gs = [out[k]["g"] for k in ("cems", "wms1", "wms2") if out[k]["g"] in RANK]
-    out["grade"] = max(gs, key=RANK.get) if gs else "미가동"
-    out["reasons"] = [f"{n} {t}" for k, n in (("cems", "CEMS"), ("wms1", "WMS-1"), ("wms2", "WMS-2")) for t in out[k]["why"]]
-    out["notes"] = notes
-    return out
+            notes += wn
+    gs = [x["g"] for x in out.values() if x["g"] in RANK]
+    reasons = [f"{LABEL[k]} {t}" for k, x in out.items() for t in x["why"]]
+    return {**out, "grade": max(gs, key=RANK.get) if gs else "미가동", "reasons": reasons, "notes": notes}

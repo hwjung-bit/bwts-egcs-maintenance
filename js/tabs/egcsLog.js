@@ -14,7 +14,7 @@ const STYLE = {
   '미가동':   { bg: '#F5F5F5', fg: '#757575' },
   '자료없음': { bg: '#F5F5F5', fg: '#9e9e9e' },
 };
-const PARTS = [['cems', 'CEMS'], ['wms1', 'WMS-1'], ['wms2', 'WMS-2']];
+const PARTS = [['cems', 'CEMS'], ['ph', 'pH'], ['pah', 'PAH'], ['turb', '탁도']];
 const badge = g => { const t = STYLE[g] || STYLE['미가동'];
   return `<span class="bl-badge" style="background:${t.bg};color:${t.fg};white-space:nowrap">${esc(g)}</span>`; };
 
@@ -28,13 +28,9 @@ function valueRows(s) {
   add('SO2/CO2 비율', s.ratio, s.ratio_over);
   add('SO2 (ppm)', s.so2);
   add('CO2 (%)', s.co2);
-  for (const [k, label] of [['wms1', 'WMS-1'], ['wms2', 'WMS-2']]) {
-    const w = s[k];
-    if (!w) continue;
-    add(`${label} pH`, w.ph, w.ph_over);
-    add(`${label} PAH (µg/L)`, w.pah, w.pah_over);
-    add(`${label} 탁도 (NTU)`, w.turb, k === 'wms2' ? w.turb_over : null);   // limit applies to discharge only
-  }
+  add('pH', s.ph, s.ph_over);
+  add('PAH (µg/L)', s.pah, s.pah_over);
+  add('탁도 (NTU)', s.turb, s.turb_over);
   return out;
 }
 
@@ -143,14 +139,14 @@ function renderDetail() {
   const s = SNAP.payload.ships[selected.code];
   const c = s && s.months[selected.period];
   const box = $('elDetail');
-  if (!c || !c.cems) { box.style.display = 'none'; return; }
+  if (!c || !c.ph) { box.style.display = 'none'; return; }
   box.style.display = '';
   const td = (v, x = '') => `<td style="${x}">${v}</td>`;
   const opinion = PARTS.map(([k, n]) => `<tr>${td(`<b>${n}</b>`, 'width:70px')}${td(badge(c[k].g), 'width:90px')}` +
     `${td(esc(c[k].why.join(' · ')) || '<span class="muted">—</span>', 'white-space:normal')}</tr>`).join('');
   const values = valueRows(c.stats || {}).map(r => `<tr>${r.map((v, i) =>
     td(i ? v : `<b>${esc(v)}</b>`, i ? 'text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums' : 'white-space:nowrap')).join('')}</tr>`).join('');
-  const year = Object.entries(s.months).filter(([m, x]) => m.startsWith(F.year) && x.cems).sort()
+  const year = Object.entries(s.months).filter(([m, x]) => m.startsWith(F.year) && x.ph).sort()
     .map(([m, x]) => `<tr${m === selected.period ? ' style="background:#eff6ff"' : ''}>${td(+m.slice(5) + '월')}` +
       PARTS.map(([k]) => td(badge(x[k].g))).join('') + '</tr>').join('');
   const table = (head, body, right) => `<table class="cal-table" style="width:100%"><thead><tr>` +
@@ -168,7 +164,7 @@ function renderDetail() {
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;align-items:start">
     <div class="bl-sec" style="overflow-x:auto"><h4>월 지표 (가동 중)</h4>
       ${table(['항목', '평균', '대부분 범위', '초과 비율', '최장 연속', '최저 / 최대'], values, true)}</div>
-    <div class="bl-sec"><h4>${F.year}년 월별</h4>${table(['월', 'CEMS', 'WMS-1', 'WMS-2'], year)}</div>
+    <div class="bl-sec"><h4>${F.year}년 월별</h4>${table(['월', ...PARTS.map(([, n]) => n)], year)}</div>
   </div>`;
 }
 

@@ -131,7 +131,6 @@ def read_panasia(path):
                     "CO2": _num(d, "CEMS001CO2(Vol%)"), "FLOW": _num(d, "FM001(m3/h)"),
                     "PH": _num(d, "WMS002PHI(pH)"), "PAH": _num(d, "WMS002PAHI(ug/l)"),
                     "TURB": _num(d, "WMS002TUI(NTU)"),
-                    "PH1": _num(d, "WMS001PHI(pH)"), "TURB1": _num(d, "WMS001TUI(NTU)"),
                     "ME": _num(d, "EC1ME002LOAD(%)", "EC1ME002(%)"), "INT": _num(d, "TT002('C)")})
     return out
 
@@ -147,7 +146,7 @@ def read_datalog(path):
         out.append({"t": t, "RATIO": _num(d, "CEMS1_Ratio"), "SO2": _num(d, "CEMS1_SO2"),
                     "CO2": _num(d, "CEMS1_CO2"), "FLOW": _num(d, "S_Water_Flow"),
                     "PH": _num(d, "PH_OVBD"), "PAH": _num(d, "Aggregated_PAH"),
-                    "TURB": _num(d, "Turbidity_OUT"), "TURB1": _num(d, "Turbidity_IN"),
+                    "TURB": _num(d, "Turbidity_OUT"),
                     "ME": _num(d, "ME_Load"), "INT": _num(d, "ME_Gas_In_Temp"),
                     "NOTCOMP": (d.get("SCRUBBERSTATUS") or "").lower().startswith("not"),
                     "ECA": (d.get("EGCSMODE") or "").upper().startswith("ECA")})
@@ -184,35 +183,40 @@ def kde_summary():
     recs = []
     for r in rows:
         n = [None if v <= -900 else v for v in r["nums"]] + [None] * 15
-        recs.append({"t": r["t"], "FLOW": n[1] if r["run"] == "RUN" else 0, "PH": n[6], "SO2": n[7], "CO2": n[8],
+        recs.append({"t": r["t"], "FLOW": n[1] if r["run"] == "RUN" else 0, "PH": n[6],
+                     "PAH": n[3], "TURB": n[5],  # turbidity = 15 min average of the in/out difference
+                     "SO2": n[7], "CO2": n[8],
                      "RATIO": n[9], "ME": n[10], "NOTCOMP": r["comp"].startswith("Not"), "ECA": r["area"] == "SECA"})
     return {"src": "Kongsberg Form1", "rows": len(rows), "months": summarize(recs), "flags": dict(flags),
             "neg999_by_col": dict(bad),
             "stop_days": sorted({r["t"][:10] for r in rows if r["run"] == "STOP"})}
 
 
+def csv_ship(code):
+    reader, pat = (read_panasia, "SA*.csv") if code in PANASIA_CSV else (read_datalog, "*_DataLog_*.csv")
+    fs = files(code, pat)
+    seen = {r["t"]: r for p in fs for r in reader(p)}
+    return code, {"src": "CSV", "files": len(fs), "months": summarize(list(seen.values()))}, len(seen)
+
+
 def main():
     out, log = {}, {}
-    for code, reader, pat in [(c, read_panasia, "SA*.csv") for c in PANASIA_CSV] + \
-                             [(c, read_datalog, "*_DataLog_*.csv") for c in DATALOG_CSV]:
-        seen = {}
-        fs = files(code, pat)
-        for p in fs:
-            for r in reader(p):
-                seen[r["t"]] = r
-        out[code] = {"src": "CSV", "files": len(fs), "months": summarize(list(seen.values()))}
-        print(code, "csv files", len(fs), "rows", len(seen), flush=True)
     skip = set(PANASIA_CSV + DATALOG_CSV + ("KDE",))
     ships = [d.name for d in R.iterdir() if d.is_dir() and d.name not in skip]
     jobs = [(c, str(p)) for c in ships for p in files(c, "*.pdf")]
     rows, nfiles = defaultdict(dict), defaultdict(int)
     with ProcessPoolExecutor(6) as ex:
+        csvs = [ex.submit(csv_ship, c) for c in PANASIA_CSV + DATALOG_CSV]
         for code, path, rs, err in ex.map(parse_words, jobs):
             nfiles[code] += 1
             for r in rs:
                 rows[code][r["t"]] = r
             log[Path(path).name] = err or len(rs)
             print(code, Path(path).name, err or len(rs), flush=True)
+        for f in csvs:
+            code, res, n = f.result()
+            out[code] = res
+            print(code, "csv files", res["files"], "rows", n, flush=True)
     for code, d in rows.items():
         out[code] = {"src": "PDF report", "files": nfiles[code],
                      "short_rows": sum(1 for r in d.values() if r["_n"] < 18),
