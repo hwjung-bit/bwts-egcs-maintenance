@@ -8,6 +8,7 @@ Env: SUPABASE_URL, SUPABASE_SERVICE_KEY.  --dry-run prints the grade table only.
 """
 import argparse
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -20,6 +21,20 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 from grading import TH, grade_month  # noqa: E402
 SYSTEM = "EGCS_LOG"
+CONTACTS = HERE / "contacts_local.json"      # vendor addresses, not in the public repo
+SUPERS = Path.home() / ".claude" / "docs" / "fleet_superintendents.md"
+
+
+def contacts():
+    """Mail recipients for the 메일 만들기 panel: {supers: {ship: {name, mail}}, vendors: {...}}."""
+    supers = {}
+    for line in SUPERS.read_text(encoding="utf-8").splitlines():
+        c = [x.strip() for x in line.strip().strip("|").split("|")]
+        if line.startswith("|") and len(c) >= 4 and "@" in c[1]:
+            name = c[0].split("(")[0].strip()
+            for code in re.findall(r"\bK[A-Z]{2}\b", c[3]):
+                supers[code] = {"name": name, "mail": c[1]}
+    return {"supers": supers, "vendors": json.loads(CONTACTS.read_text(encoding="utf-8"))}
 
 
 def build():
@@ -52,8 +67,9 @@ def main():
     if a.dry_run:
         return
     from publish_supabase import get_client
-    get_client().table("watch_snapshot").upsert(
-        {"date": p["meta"]["as_of"], "system": SYSTEM, "payload": p}).execute()
+    rows = [{"date": p["meta"]["as_of"], "system": SYSTEM, "payload": p},
+            {"date": p["meta"]["as_of"], "system": "MAIL_CONTACTS", "payload": {"rows": contacts()}}]
+    get_client().table("watch_snapshot").upsert(rows).execute()
     print("upsert watch_snapshot", p["meta"]["as_of"], SYSTEM)
 
 

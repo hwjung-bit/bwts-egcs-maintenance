@@ -16,3 +16,4 @@ _archive/*.log
 
 # EGCS log analysis output (vessel data, repo is public)
 pipelines/egcs_log/out/
+pipelines/egcs_log/contacts_local.json

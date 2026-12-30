@@ -13,6 +13,7 @@ import { buildGuidance, sessionTableText } from '../shared/bwtsGuidance.js';
 import { go, fixStickyHeaders } from '../core/router.js';
 import { renderDiag } from './bwtsLogDiag.js';
 import { statCards, matrixHtml, todoHtml } from '../shared/logView.js';
+import { openMailPanel, vendorHead } from '../shared/mailPanel.js';
 
 export const GRADES = ['운전양호', '점검필요', '수리후정상', '미운전', '미수신', '데이터불량', '판독실패'];
 const TONE = { '운전양호': 'ok', '점검필요': 'warn', '수리후정상': 'info', '미운전': 'off', '미수신': 'bad', '데이터불량': 'data', '판독실패': 'data' };
@@ -320,6 +321,8 @@ async function renderDetail() {
       title="이 달 등급 사유로 본선에 확인 요청 메일">본선 메일</button>
     <button class="refresh-btn" onclick="bwtsLogTab.issueMail('ko_en')"
       title="한글+영문 병기">한/영</button>
+    <button class="refresh-btn" onclick="bwtsLogTab.issueMail('vendor')"
+      title="이 달 내용을 글로 풀어 메이커에 문의">업체 메일</button>
     <button class="refresh-btn" onclick="bwtsLogTab.reanalyze()"
       title="이 선박·월만 다시 분석 — 로컬 Claude Code 가 열린다">재분석</button>
     <button class="refresh-btn" onclick="bwtsLogTab.requestReview()">? 재검토 요청</button>
@@ -337,6 +340,7 @@ async function renderDetail() {
       <div>배출 max ${num(r.tro_d_max)} ppm ${r.tro_d_compliant === false ? '<span class="lv-expired pill">초과</span>' : r.tro_d_compliant ? '<span class="lv-ok pill">정상</span>' : ''}</div></div>
     ${flagsHtml}${integ}${review}
   </div>
+  <div id="blMail" class="mail-box" style="display:none"></div>
   ${followupHtml(r)}
   <div id="blSessions" class="bl-sec"><span class="spin"></span> 세션·재검토 이력 로딩...</div>
   <div id="blDiag" class="bl-sec"></div>`;
@@ -597,9 +601,10 @@ export const vesselMail = code => `kmtc${String(code).toLowerCase()}@sea-one.com
 // 그 앞에 prompt() 같은 모달을 두면 웨일은 제스처가 끝난 것으로 보고 막는다.
 // 본문은 항상 URL 에 싣는다. 본문을 짧게 유지하는 게 전제 — 6척 한/영 기준 ~4,000자로
 // Gmail 한도 안. 길어져 400 이 나면 문구를 줄이지 클립보드로 우회하지 않는다.
-export function gmailCompose(to, subject, body) {
+export function gmailCompose(to, subject, body, cc) {
   const url = 'https://mail.google.com/mail/?view=cm&fs=1'
     + '&to=' + encodeURIComponent(to)
+    + (cc ? '&cc=' + encodeURIComponent(cc) : '')
     + '&su=' + encodeURIComponent(subject)
     + '&body=' + encodeURIComponent(body);
   const w = window.open(url, '_blank');
@@ -801,9 +806,24 @@ function issueMail(lang) {
       `If it cannot be resolved onboard, advise the parts or support required.`);
     body += '\n\n' + en.join('\n');
   }
-  gmailCompose(vesselMail(r.ship_code),
-    `[${r.ship_code}] BWTS 운전 상태 확인 및 점검 요청 (${r.period})`, body + '\n' + SIGN);
-  logMailAction(r);
+  openMailPanel($('blMail'), r.ship_code, contacts => [
+    { key: 'vessel', tab: '본선', to: vesselMail(r.ship_code), cc: [],
+      subject: `[${r.ship_code}] BWTS 운전 상태 확인 및 점검 요청 (${r.period})`, body },
+    vendorMail(r, per, gd ? gd.findings : reasons, contacts),
+  ], { first: lang === 'vendor' ? 'vendor' : 'vessel', onSend: key => key === 'vessel' && logMailAction(r) });
+}
+
+/* 메이커 문의: 요청 → 현상(사실만). 정상 항목과 해석 문장은 뺀다. */
+const BWTS_VENDOR = { techcross: 'techcross_as', alfalaval: 'alfalaval' };
+function vendorMail(r, per, facts, contacts) {
+  const v = contacts.vendors[BWTS_VENDOR[makerOf(r.ship_code)]] || { name: (shipByCode(r.ship_code) || {}).bwts_maker || '' };
+  const lines = facts.filter(x => !/^정상 세션|^배출 TRO 정상/.test(x)).map((x, i) => `${i + 1}) ${x.replace(/ — /g, ' : ')}`);
+  return { key: 'vendor', tab: v.name || '업체', to: v.to || '', cc: v.cc || [],
+    subject: `[KMTC SM ETP] ${shipName(r.ship_code)}호 BWTS 운전 이상 원인 검토 요청의 건`,
+    hint: '본선 점검 회신을 받은 뒤 발송 · LOG 파일은 직접 첨부',
+    body: [...vendorHead(v), `${shipName(r.ship_code)}호 ${per} BWTS LOG에서 하기 현상이 확인되어 검토 요청드립니다.`, '',
+      '■ 요청 사항', '1) 하기 현상의 원인 검토 결과 회신', '2) 본선에서 조치할 수 있는 점검 순서 회신', '3) 방선 점검 필요 여부 회신', '',
+      '■ 현상', ...lines, '', '■ 첨부', `1) ${per} BWTS LOG`].join('\n') };
 }
 
 /* ===== 미수신 로그 제출 요청 =====

@@ -50,7 +50,7 @@ export function buildGuidance(r, sessions) {
   const avgOf = arr => arr.length ? arr.reduce((s, x) => s + (+x.stable_avg || 0), 0) / arr.length : null;
 
   if (a.noTro.length) {
-    f.push(`TRO 미생성 ${a.noTro.length}회 — ${L.wm}분 넘게 운전했는데 TRO가 전혀 안 나옴 (${a.noTro.map(x => x.date.slice(5)).join(', ')})`);
+    f.push(`TRO 미생성 ${a.noTro.length}회 — ${L.wm}분 넘게 운전했으나 TRO가 생성되지 않음 (${a.noTro.map(x => x.date.slice(5)).join(', ')})`);
     fe.push(`No TRO generated in ${a.noTro.length} run(s) — over ${L.wm} min of operation with zero TRO (${a.noTro.map(x => x.date.slice(5)).join(', ')})`);
   }
   if (a.low.length) {
@@ -72,9 +72,9 @@ export function buildGuidance(r, sessions) {
   if (a.debBad.length) {
     f.push(`배출 TRO 초과 ${a.debBad.length}회 — 최대 ${n1(Math.max(...a.debBad.map(x => +x.stable_max || 0)))}ppm (기준 ${L.dMax})`);
     fe.push(`Discharge TRO above ${L.dMax} ppm in ${a.debBad.length} run(s)`);
-  } else if (a.deballast) {
-    f.push(`배출 TRO 정상 (${a.deballast}회, 최대 ${n1(Math.max(...a.debOk.map(x => +x.stable_max || 0)))}ppm) — 중화 계통 이상 없음`);
-    fe.push(`Discharge TRO normal in all ${a.deballast} run(s) — neutralisation OK`);
+  } else if (a.debOk.length) {
+    f.push(`배출 TRO 정상 (${a.debOk.length}회, 최대 ${n1(Math.max(...a.debOk.map(x => +x.stable_max || 0)))}ppm) — 중화 계통 이상 없음`);
+    fe.push(`Discharge TRO normal in ${a.debOk.length} run(s) — neutralisation OK`);
   }
 
   // ── 점검 지침 (원인 후보 순) ──

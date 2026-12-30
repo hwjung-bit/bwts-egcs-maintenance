@@ -55,12 +55,12 @@ function fmtMonths(m) {
 /* Sensor cycle rows for the reference table; months come from thresholds.json */
 const CYCLE_ROWS = [
   { maker: 'TriOS', sensor: 'PAH', model: 'enviroFlu' },
-  { maker: 'TriOS', sensor: '탁도', model: 'TTurb' },
-  { maker: 'TriOS', sensor: 'pH', model: 'TpH-D' },
+  { maker: 'TriOS', sensor: 'TURB', model: 'TTurb' },
+  { maker: 'TriOS', sensor: 'PH', model: 'TpH-D' },
   { maker: 'GI', sensor: 'PAH', model: 'G6110' },
   { maker: 'GI', sensor: 'PAH', model: 'G6111' },
-  { maker: 'GI', sensor: '탁도', model: 'G6120', note: '광원 수명' },
-  { maker: 'GI', sensor: 'pH', model: 'G6130' },
+  { maker: 'GI', sensor: 'TURB', model: 'G6120', note: '광원 수명' },
+  { maker: 'GI', sensor: 'PH', model: 'G6130' },
 ];
 function copyText(txt, msg) {
   navigator.clipboard.writeText(txt).then(() => toast(msg))

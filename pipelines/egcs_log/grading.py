@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 TH = json.loads((ROOT / "contracts" / "thresholds.json").read_text(encoding="utf-8"))["egcs_log"]
 WATER = {"ph": "PH", "pah": "PAH", "turb": "TURB"}
-LABEL = {"cems": "CEMS", "ph": "pH", "pah": "PAH", "turb": "탁도"}
+LABEL = {"cems": "CEMS", "ph": "PH", "pah": "PAH", "turb": "TURB"}
 RANK = {"이상": 3, "주의": 2, "정상": 1}
 
 
@@ -170,7 +170,7 @@ def grade_water(s, k):
             a.append(("이상" if o["share"] >= TH["invalid_share"] else "주의", f"비정상 값 {pc(o['share'])}"))
     else:
         if k == "pah" and "ph" in s and s["ph_over"]["share"] >= TH["swap_share"] and 3 <= d["p5"] and d["p95"] <= 8:
-            a.append(("이상", "pH와 값 뒤바뀜 의심"))
+            a.append(("이상", "PH와 값 뒤바뀜 의심"))
         nc = (s.get("notcomp") or {}).get(k)
         lim = TH[k + "_ref"]
         if k == "turb" and s["turb_sat"] >= TH["warn_share"]:

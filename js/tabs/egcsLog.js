@@ -7,10 +7,12 @@ import { $, esc } from '../core/dom.js';
 import { getShipOrder, shipByCode } from '../shared/ships.js';
 import { requireTH } from '../shared/thresholds.js';
 import { fixStickyHeaders } from '../core/router.js';
+import { egcsMails } from '../shared/egcsMail.js';
+import { openMailPanel } from '../shared/mailPanel.js';
 import { MONTHS, statCards, matrixHtml, todoHtml } from '../shared/logView.js';
 
 const TONE = { '정상': 'ok', '주의': 'warn', '이상': 'bad', '미가동': 'off', '자료없음': 'off' };
-const PARTS = [['cems', 'CEMS'], ['ph', 'pH'], ['pah', 'PAH'], ['turb', '탁도']];
+const PARTS = [['cems', 'CEMS'], ['ph', 'PH'], ['pah', 'PAH'], ['turb', 'TURB']];
 const pct = x => x == null ? '—' : (x * 100).toFixed(x && x < 0.01 ? 1 : 0) + '%';
 const num = (v, d = 1) => v == null ? '—' : (Math.round(v * 10 ** d) / 10 ** d + 0).toLocaleString(undefined, { maximumFractionDigits: d });
 // One row per measured value: average first, single max/min last.
@@ -21,9 +23,9 @@ function valueRows(s) {
   add('SO2/CO2 비율', s.ratio, s.ratio_over);
   add('SO2 (ppm)', s.so2);
   add('CO2 (%)', s.co2);
-  add('pH', s.ph, s.ph_over);
+  add('PH', s.ph, s.ph_over);
   add('PAH (µg/L)', s.pah, s.pah_over);
-  add('탁도 (NTU)', s.turb, s.turb_over);
+  add('TURB (NTU)', s.turb, s.turb_over);
   return out;
 }
 
@@ -33,9 +35,9 @@ const charts = th => [
   { name: 'SO2/CO2 비율', get: s => s.ratio, lo: 0, hi: th.ratio_global, text: `${th.ratio_global} 이하 (ECA ${th.ratio_eca})` },
   { name: 'CO2', unit: '%', get: s => s.co2, lo: th.co2_valid, hi: th.co2_high, text: `${th.co2_valid} ~ ${th.co2_high}` },
   { name: '정지 중 SO2', unit: 'ppm', get: s => offVal(s.so2_off), lo: -5, hi: th.so2_off_warn, text: `0 부근 (${th.so2_off_warn} 미만)` },
-  { name: 'pH', get: s => s.ph, lo: th.ph_out_min, hi: th.ph_out_max, text: `${th.ph_out_min} ~ ${th.ph_out_max}` },
+  { name: 'PH', get: s => s.ph, lo: th.ph_out_min, hi: th.ph_out_max, text: `${th.ph_out_min} ~ ${th.ph_out_max}` },
   { name: 'PAH', unit: 'µg/L', get: s => s.pah, lo: 0, hi: th.pah_ref, text: `${th.pah_ref} 이하` },
-  { name: '탁도', unit: 'NTU', get: s => s.turb, lo: 0, okLo: th.turb_neg, hi: th.turb_ref, text: `${th.turb_ref} 이하` },
+  { name: 'TURB', unit: 'NTU', get: s => s.turb, lo: 0, okLo: th.turb_neg, hi: th.turb_ref, text: `${th.turb_ref} 이하` },
 ];
 function chart(k, months) {
   const W = 420, H = 128, L = 34, R = 6, T = 8, B = 18, step = (W - L - R) / 12;
@@ -188,7 +190,9 @@ function renderDetail() {
   box.innerHTML = `
   <header><b>${esc(selected.code)}</b><span>${esc(selected.period)}</span>
     <span class="muted">가동 ${num(stats.run_h, 0)}시간</span><div class="spacer"></div>
+    ${PARTS.some(([k]) => c[k].why.length) ? '<button class="add-btn" onclick="egcsLogTab.mail()" title="이 달 내용을 글로 풀어 본선·업체 메일로">메일 만들기</button>' : ''}
     <button class="refresh-btn" onclick="egcsLogTab.close()">닫기</button></header>
+  <div id="elMail" class="mail-box" style="display:none"></div>
   <div class="pt-row">${parts}</div>
   <div class="ch-grid">${charts(th).map(k => chart(k, s.months)).join('')}</div>
   <div class="lm-note" style="border-top:0">초록 = 정상 범위 · 점 = 월 평균 (정지 중 SO2는 월 중앙값·월말 값 중 큰 값) · 회색 막대 = 대부분의 값 · 빨간 점 = 범위 밖</div>
@@ -201,6 +205,11 @@ function renderDetail() {
 
 function close() { selected = null; $('elDetail').style.display = 'none'; renderMatrix(); }
 
-window.egcsLogTab = { select, close, filter };
+function mail() {
+  const s = SNAP.payload.ships[selected.code];
+  openMailPanel($('elMail'), selected.code, contacts => egcsMails(selected.code, selected.period, s.months, contacts));
+}
+
+window.egcsLogTab = { select, close, filter, mail };
 
 export default { id: 'egcsLog', mount, refresh };
