@@ -12,13 +12,14 @@ import csv
 import io
 import json
 import re
-import statistics as st
 import sys
 import zipfile
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 from pathlib import Path
+
+from grading import month_stats
 
 sys.stdout.reconfigure(encoding="utf-8")
 R = Path(r"G:\공유 드라이브\고려에스엠 0033 공무팀 환경기술파트\025  SCRUBBER 업무\04  스크러버 로그 데이터")
@@ -63,6 +64,40 @@ def parse_emission(args):
     return code, path, rows, ""
 
 
+def parse_words(args):
+    """KNB prints cells out of order, so rebuild rows from word positions."""
+    import fitz
+    code, path = args
+    rows = []
+    try:
+        doc = fitz.open(stream=Path(path).read_bytes(), filetype="pdf")
+    except Exception as e:  # broken PDF: report and skip
+        return code, path, [], str(e)
+    for page in doc:
+        lines, y = [], -99
+        for w in sorted(page.get_text("words"), key=lambda w: w[1] + w[3]):
+            c = (w[1] + w[3]) / 2
+            if c - y > 3:
+                lines.append([])
+                y = c
+            lines[-1].append((w[0], w[4]))
+        for ln in lines:
+            t = [b for _, b in sorted(ln)]
+            if len(t) < 2 or not TS.fullmatch(" ".join(t[:2])):
+                continue
+            v = []
+            for b in reversed(t):
+                if re.fullmatch(r"-?[\d,]+\.?\d*", b):
+                    v.append(float(b.replace(",", "")))
+                elif b.lower() == "invalid":
+                    v.append(None)
+                else:
+                    break
+            if len(v) == len(COLS):
+                rows.append({"t": " ".join(t[:2]), "_n": len(v), **dict(zip(COLS, v[::-1]))})
+    return code, path, rows, ""
+
+
 def _num(d, *keys):
     for k in keys:
         if k in d:
@@ -71,6 +106,12 @@ def _num(d, *keys):
             except ValueError:
                 return None
     return None
+
+
+def _stamp(day, clock):
+    y, m, d = map(int, re.split(r"[-/]", day))
+    hh, mi, ss = (list(map(int, clock.split(":"))) + [0])[:3]
+    return f"{y}-{m:02d}-{d:02d} {hh:02d}:{mi:02d}:{ss:02d}"
 
 
 def read_panasia(path):
@@ -85,11 +126,13 @@ def read_panasia(path):
         if re.match(r"\d{1,2}/\d{1,2}/\d{4}$", dt):
             m_, d_, y_ = dt.split("/")
             dt = f"{y_}-{int(m_):02d}-{int(d_):02d}"
-        out.append({"t": dt.replace("/", "-") + " " + d["Time"],
+        out.append({"t": _stamp(dt, d["Time"]),
                     "RATIO": _num(d, "CEMS001RI", "CEMS001RATIO"), "SO2": _num(d, "CEMS001SO2(ppm)"),
                     "CO2": _num(d, "CEMS001CO2(Vol%)"), "FLOW": _num(d, "FM001(m3/h)"),
                     "PH": _num(d, "WMS002PHI(pH)"), "PAH": _num(d, "WMS002PAHI(ug/l)"),
-                    "TURB": _num(d, "WMS0102TUI(NTU)")})
+                    "TURB": _num(d, "WMS002TUI(NTU)"),
+                    "PH1": _num(d, "WMS001PHI(pH)"), "TURB1": _num(d, "WMS001TUI(NTU)"),
+                    "ME": _num(d, "EC1ME002LOAD(%)", "EC1ME002(%)"), "INT": _num(d, "TT002('C)")})
     return out
 
 
@@ -104,7 +147,8 @@ def read_datalog(path):
         out.append({"t": t, "RATIO": _num(d, "CEMS1_Ratio"), "SO2": _num(d, "CEMS1_SO2"),
                     "CO2": _num(d, "CEMS1_CO2"), "FLOW": _num(d, "S_Water_Flow"),
                     "PH": _num(d, "PH_OVBD"), "PAH": _num(d, "Aggregated_PAH"),
-                    "TURB": _num(d, "Turbidity_OUT"),
+                    "TURB": _num(d, "Turbidity_OUT"), "TURB1": _num(d, "Turbidity_IN"),
+                    "ME": _num(d, "ME_Load"), "INT": _num(d, "ME_Gas_In_Temp"),
                     "NOTCOMP": (d.get("SCRUBBERSTATUS") or "").lower().startswith("not"),
                     "ECA": (d.get("EGCSMODE") or "").upper().startswith("ECA")})
     return out
@@ -114,38 +158,7 @@ def summarize(rows):
     by = defaultdict(list)
     for r in rows:
         by[r["t"][:7]].append(r)
-    res = {}
-    for mon, rs in sorted(by.items()):
-        rs.sort(key=lambda r: r["t"])
-        run = [r for r in rs if (r.get("FLOW") or 0) > 100 and r.get("CO2") is not None]
-        s = {"rows": len(rs), "days": len({r["t"][:10] for r in rs}), "first": rs[0]["t"],
-             "last": rs[-1]["t"], "run": len(run)}
-        if "NOTCOMP" in rs[0]:
-            s["notcomp"] = sum(1 for r in rs if r["NOTCOMP"])
-            s["eca_rows"] = sum(1 for r in rs if r["ECA"])
-            s["eca_r43v"] = sum(1 for r in rs if r["ECA"] and (r.get("FLOW") or 0) > 100
-                                and (r.get("RATIO") or 0) > 4.3 and (r.get("CO2") or 0) >= 2)
-        if run:
-            rat = [r["RATIO"] for r in run if r.get("RATIO") is not None]
-            co2 = lambda r: r.get("CO2") or 0
-            s.update(
-                ratio_avg=round(st.mean(rat), 2) if rat else None,
-                ratio_max=max(rat) if rat else None,
-                r217v=sum(1 for r in run if (r.get("RATIO") or 0) > 21.7 and co2(r) >= 2),
-                r43v=sum(1 for r in run if (r.get("RATIO") or 0) > 4.3 and co2(r) >= 2),
-                ratio_mode=max(((rat.count(x), x) for x in set(rat)), default=(0, None)) if rat else None,
-                so2_zero=sum(1 for r in run if (r.get("SO2") or 0) <= 0 and co2(r) > 1),
-                co2_low=sum(1 for r in run if co2(r) < 1),
-                turb_gt25=sum(1 for r in run if (r.get("TURB") or 0) > 25),
-                bad999=sum(1 for r in run for k in ("PH", "PAH", "TURB", "SO2", "CO2")
-                           if (r.get(k) or 0) <= -900),
-            )
-            for k in ("PH", "PAH", "TURB"):
-                v = [r[k] for r in run if r.get(k) is not None and r[k] > -900]
-                if v:
-                    s[k.lower() + "_min"], s[k.lower() + "_max"] = min(v), max(v)
-        res[mon] = s
-    return res
+    return {m: month_stats(rs) for m, rs in sorted(by.items())}
 
 
 def kde_summary():
@@ -168,8 +181,13 @@ def kde_summary():
         for j, v in enumerate(r["nums"]):
             if v <= -900:
                 bad[str(j)] += 1
-    return {"src": "Kongsberg Form1", "rows": len(rows), "first": rows[0]["t"] if rows else None,
-            "last": rows[-1]["t"] if rows else None, "flags": dict(flags), "neg999_by_col": dict(bad),
+    recs = []
+    for r in rows:
+        n = [None if v <= -900 else v for v in r["nums"]] + [None] * 15
+        recs.append({"t": r["t"], "FLOW": n[1] if r["run"] == "RUN" else 0, "PH": n[6], "SO2": n[7], "CO2": n[8],
+                     "RATIO": n[9], "ME": n[10], "NOTCOMP": r["comp"].startswith("Not"), "ECA": r["area"] == "SECA"})
+    return {"src": "Kongsberg Form1", "rows": len(rows), "months": summarize(recs), "flags": dict(flags),
+            "neg999_by_col": dict(bad),
             "stop_days": sorted({r["t"][:10] for r in rows if r["run"] == "STOP"})}
 
 
@@ -189,7 +207,7 @@ def main():
     jobs = [(c, str(p)) for c in ships for p in files(c, "*.pdf")]
     rows, nfiles = defaultdict(dict), defaultdict(int)
     with ProcessPoolExecutor(6) as ex:
-        for code, path, rs, err in ex.map(parse_emission, jobs):
+        for code, path, rs, err in ex.map(parse_words, jobs):
             nfiles[code] += 1
             for r in rs:
                 rows[code][r["t"]] = r
