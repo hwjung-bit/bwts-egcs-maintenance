@@ -240,12 +240,15 @@
     "spike_h": 0.25,
     "long_h": 1,
     "share_long": 0.02,
-    "share_warn": 0.05,
+    "share_warn": 0.02,
     "share_bad": 0.1,
     "exceed_min_rows": 3,
-    "warn_share": 0.1,
+    "warn_share": 0.3,
+    "swap_share": 0.1,
+    "zero_share": 0.95,
+    "turb_neg": -10,
     "invalid_share": 0.5,
-    "so2_off_warn": 10,
+    "so2_off_warn": 30,
     "so2_off_bad": 50,
     "ph_out_min": 2.8,
     "ph_out_max": 9,
@@ -253,6 +256,6 @@
     "turb_ref": 25,
     "turb_sat": 1000,
     "min_year": 2025,
-    "_doc": "EGCS 월간 LOG 판정(pipelines/egcs_log/grading.py → watch_snapshot system EGCS_LOG, EGCS 로그 탭). CEMS·pH·PAH·탁도(출구) 각각 정상/검토필요/이상. 최대·최저 한 값으로 판정하지 않고 평균·초과 비율·연속 시간을 함께 본다. 가동 = S.W 유량 run_flow 초과 + M/E run_me% 초과, 월 min_run_h 시간 미만은 미가동. 비율 초과는 CO2 co2_valid% 이상일 때만 계산: 평균 초과 또는 초과 비율 share_bad 이상 또는 연속 long_h 시간 이상이면서 share_long 이상 = 이상, 연속 spike_h 시간 이상 또는 share_warn 이상 = 검토필요, 그 외 = 순간 튐(정상). CO2 1% 미만·10% 초과·값 없음은 warn_share 검토필요, invalid_share 이상. 정지 중 SO2 so2_off_warn/bad ppm. pH ph_out_min(현대머티리얼 매뉴얼 배출수 pH Low 알람 2.8) 미만 또는 ph_out_max(자체 설정) 초과 = 비정상 값. PAH·탁도 한도는 입구 대비 값이라 검토필요까지만, 장비가 부적합 판정한 경우만 이상 가능. min_year 이전 월은 날짜 판독 오류로 제외. 비율·시간 기준은 LOG 비교용 자체 설정값이며 메이커 기준 아님."
+    "_doc": "EGCS 월간 LOG 판정(pipelines/egcs_log/grading.py → watch_snapshot system EGCS_LOG, EGCS 로그 탭). CEMS·pH·PAH·탁도(출구)를 이상(실제 문제)/주의(곧 문제 될 수 있음)/정상으로만 나눈다. 한 번씩 튄 값, SO2 0 지시처럼 실제 낮은 값일 수 있는 것은 정상(참고 기록). 가동 = 유량 run_flow 초과 + M/E run_me% 초과, 월 min_run_h 시간 미만은 미가동. 비율·장비 부적합: 평균 초과 또는 share_bad 이상 또는 long_h 시간 연속이면서 share_long 이상 = 이상, share_warn 이상 = 주의. CO2 1% 미만·10% 초과·값 없음: warn_share 주의, invalid_share 이상. 정지 중 SO2는 월 중앙값과 마지막 3일 값 중 큰 값: so2_off_warn 주의, so2_off_bad 이상. pH ph_out_min(현대머티리얼 매뉴얼 Low 알람)~ph_out_max(자체 설정) 밖 = 비정상 값. PAH·탁도 한도 초과는 warn_share 이상이면 주의(입구값이 LOG에 없음), 0 고정 zero_share, 탁도 평균 turb_neg 이하 = 주의. 비율·시간 기준은 자체 설정값이며 메이커 기준 아님."
   }
 }

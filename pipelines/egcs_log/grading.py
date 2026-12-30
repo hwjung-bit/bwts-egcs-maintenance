@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TH = json.loads((ROOT / "contracts" / "thresholds.json").read_text(encoding="utf-8"))["egcs_log"]
 WATER = {"ph": "PH", "pah": "PAH", "turb": "TURB"}
 LABEL = {"cems": "CEMS", "ph": "pH", "pah": "PAH", "turb": "탁도"}
-RANK = {"이상": 3, "검토필요": 2, "정상": 1}
+RANK = {"이상": 3, "주의": 2, "정상": 1}
 
 
 def dist(v):
@@ -74,7 +74,10 @@ def month_stats(rs):
             s["so2_zero"] = round(sum(g(r, "SO2", 1) <= 0 for r in gas) / len(gas), 3)
     off = [r for r in rs if g(r, "FLOW", 999) < 50 and abs(g(r, "CO2", 9)) < .3 and r.get("SO2") is not None]
     if len(off) * dt >= 6:
-        s["so2_off"] = round(st.median(r["SO2"] for r in off), 1)
+        # drift: the last days with stop data count as much as the month median
+        last = sorted({r["t"][:10] for r in off})[-3:]
+        end = st.median(r["SO2"] for r in off if r["t"][:10] in last)
+        s["so2_off"] = {**dist([r["SO2"] for r in off]), "end": round(end, 1)}
     if run:
         s["so2"], s["co2"] = dist([r.get("SO2") for r in run]), dist([r.get("CO2") for r in run])
         s["co2_low"] = round(sum(g(r, "CO2", 99) < TH["co2_low"] for r in run) / len(run), 3)
@@ -104,8 +107,8 @@ def level(o, avg_over=False):
     """Judge an out-of-limit record by average, share and duration together."""
     if avg_over or o["share"] >= TH["share_bad"] or (o["long_h"] >= TH["long_h"] and o["share"] >= TH["share_long"]):
         return "이상"
-    if o["rows"] >= TH["exceed_min_rows"] and (o["long_h"] >= TH["spike_h"] or o["share"] >= TH["share_warn"]):
-        return "검토필요"
+    if o["rows"] >= TH["exceed_min_rows"] and o["share"] >= TH["share_warn"]:
+        return "주의"
     return "정상"
 
 
@@ -120,12 +123,12 @@ def grade_cems(s):
     a, notes = [], []
     add = lambda g, t: a.append((g, t))
     if s["inval"] >= TH["warn_share"]:
-        add("이상" if s["inval"] >= TH["invalid_share"] else "검토필요", f"값 없음 {pc(s['inval'])}")
+        add("이상" if s["inval"] >= TH["invalid_share"] else "주의", f"값 없음 {pc(s['inval'])}")
     o, d = s.get("ratio_over"), s.get("ratio")
     if o and o["rows"] and d:
         lv = level(o, d["avg"] > TH["ratio_global"])
         if lv == "정상":
-            notes.append(f"비율 순간 튐 {o['n']}회 (평균 {d['avg']:.1f})")
+            notes.append(f"비율 초과 {pc(o['share'])} (평균 {d['avg']:.1f})")
         else:
             add(lv, f"비율 {TH['ratio_global']} 초과 {pc(o['share'])}")
     for k, lbl in (("eca_over", f"ECA 비율 {TH['ratio_eca']} 초과"), ("notcomp", "장비 부적합 판정")):
@@ -136,20 +139,21 @@ def grade_cems(s):
             (notes.append(f"{lbl} 순간 {o['n']}회") if lv == "정상" else
              add(lv, f"{lbl} {pc(o['share'])}"))
     if s["run_h"] >= TH["min_run_h"]:
-        lo, hi, med = s["co2_low"], s["co2_hi"], (s["co2"] or {}).get("med", 0)
+        lo, hi = s["co2_low"], s["co2_hi"]
         if hi >= TH["warn_share"]:
-            add("이상" if hi >= TH["invalid_share"] else "검토필요", f"CO2 {TH['co2_high']}% 초과 {pc(hi)}")
+            add("이상" if hi >= TH["invalid_share"] else "주의", f"CO2 {TH['co2_high']}% 초과 {pc(hi)}")
         if lo >= TH["warn_share"]:
             cold = lo >= TH["invalid_share"] and s.get("tin") is not None and s["tin"] < 40
-            add("이상" if lo >= TH["invalid_share"] and not cold else "검토필요",
+            add("이상" if lo >= TH["invalid_share"] and not cold else "주의",
                 f"CO2 {TH['co2_low']}% 미만 {pc(lo)}" + (" (가스 유입 불명)" if cold else ""))
-        elif med < TH["co2_valid"]:
-            add("검토필요", f"CO2 낮음 (중앙 {med:.1f}%)")
     off = s.get("so2_off")
-    if off is not None and off >= TH["so2_off_warn"]:
-        add("이상" if off >= TH["so2_off_bad"] else "검토필요", f"정지 중 SO2 {off:.0f} ppm (정상 0 부근)")
+    if off:
+        v = max(off["med"], off["end"])
+        if v >= TH["so2_off_warn"]:
+            up = " (상승 중)" if off["end"] > off["med"] * 1.3 else ""
+            add("이상" if v >= TH["so2_off_bad"] else "주의", f"정지 중 SO2 {v:.0f} ppm{up}")
     if (s.get("so2_zero") or 0) >= TH["invalid_share"]:
-        add("검토필요", f"SO2 0 지시 {pc(s['so2_zero'])}")
+        notes.append(f"SO2 0 지시 {pc(s['so2_zero'])} (실제 낮은 값일 수 있음)")
     return worst(a), [t for _, t in sorted(a, key=lambda x: -RANK[x[0]])], notes
 
 
@@ -159,27 +163,28 @@ def grade_water(s, k):
     lbl, d, o = LABEL[k], s[k], s[k + "_over"]
     if k == "ph":
         p = s.get("pah")
-        swap = o["share"] >= TH["warn_share"] and p and 3 <= p["p5"] and p["p95"] <= 8
-        if o["share"] >= TH["warn_share"]:
-            a.append(("이상" if o["share"] >= TH["invalid_share"] else "검토필요",
-                      "PAH와 값 뒤바뀜 의심" if swap else f"비정상 값 {pc(o['share'])}"))
+        swap = o["share"] >= TH["swap_share"] and p and 3 <= p["p5"] and p["p95"] <= 8
+        if swap:
+            a.append(("이상", "PAH와 값 뒤바뀜 의심"))
+        elif o["share"] >= TH["warn_share"]:
+            a.append(("이상" if o["share"] >= TH["invalid_share"] else "주의", f"비정상 값 {pc(o['share'])}"))
     else:
-        if k == "pah" and "ph" in s and s["ph_over"]["share"] >= TH["warn_share"] and 3 <= d["p5"] and d["p95"] <= 8:
-            a.append(("이상" if s["ph_over"]["share"] >= TH["invalid_share"] else "검토필요", "pH와 값 뒤바뀜 의심"))
+        if k == "pah" and "ph" in s and s["ph_over"]["share"] >= TH["swap_share"] and 3 <= d["p5"] and d["p95"] <= 8:
+            a.append(("이상", "pH와 값 뒤바뀜 의심"))
         nc = (s.get("notcomp") or {}).get(k)
         lim = TH[k + "_ref"]
         if k == "turb" and s["turb_sat"] >= TH["warn_share"]:
             a.append(("이상", f"{TH['turb_sat']} 포화 {pc(s['turb_sat'])}"))
         elif nc and level(nc) != "정상":
             a.append((level(nc), f"{lim} 초과 {pc(o['share'])} (장비 부적합 판정)"))
-        elif o["share"] >= TH["share_warn"] or o["long_h"] >= TH["long_h"]:
-            a.append(("검토필요", f"{lim} 초과 {pc(o['share'])}"))
-        if s[k + "_zero"] >= TH["invalid_share"]:
-            a.append(("검토필요", f"0 이하 {pc(s[k + '_zero'])}"))
-    if d["p5"] == d["p95"] and s[k + "_zero"] < TH["invalid_share"]:
-        a.append(("검토필요", f"{d['med']} 고정"))
+        elif o["share"] >= TH["warn_share"]:
+            a.append(("주의", f"{lim} 초과 {pc(o['share'])}"))
+        if k == "turb" and d["avg"] <= TH["turb_neg"]:
+            a.append(("주의", "마이너스 값 (교정 필요)"))
+    if d["p5"] == d["p95"] or (d["med"] == 0 and s[k + "_zero"] >= TH["zero_share"]):
+        a.append(("주의", f"{d['med']:g} 고정"))
     if o["rows"] and not a:
-        notes.append(f"{lbl} 순간 튐 {o['n']}회 (평균 {d['avg']:.1f})")
+        notes.append(f"{lbl} 범위 밖 {pc(o['share'])} (평균 {d['avg']:.1f})")
     return worst(a), [t for _, t in sorted(a, key=lambda x: -RANK[x[0]])], notes
 
 

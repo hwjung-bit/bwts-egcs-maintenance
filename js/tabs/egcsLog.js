@@ -7,10 +7,10 @@ import { $, esc } from '../core/dom.js';
 import { getShipOrder, shipByCode } from '../shared/ships.js';
 import { requireTH } from '../shared/thresholds.js';
 
-const GRADES = ['정상', '검토필요', '이상', '미가동'];
+const GRADES = ['정상', '주의', '이상', '미가동'];
 const STYLE = {
   '정상':     { bg: '#E3F4E3', fg: '#1B6B1F', icon: '✓' },
-  '검토필요': { bg: '#FFE3A3', fg: '#6B4500', icon: '!' },
+  '주의': { bg: '#FFE3A3', fg: '#6B4500', icon: '!' },
   '이상':     { bg: '#D03B3B', fg: '#FFFFFF', icon: '✕' },
   '미가동':   { bg: '#EEF0F3', fg: '#64748b', icon: '–' },
   '자료없음': { bg: '#EEF0F3', fg: '#64748b', icon: '–' },
@@ -51,7 +51,8 @@ function gauge(name, d, lo, hi, max, text) {
 }
 function gauges(k, s, th) {
   if (k === 'cems') return gauge('SO2/CO2 비율', s.ratio, 0, th.ratio_global, th.ratio_global * 2, `${th.ratio_global} 이하 (ECA ${th.ratio_eca})`) +
-    gauge('CO2 %', s.co2, th.co2_valid, th.co2_high, th.co2_high * 2, `${th.co2_valid}~${th.co2_high}`);
+    gauge('CO2 %', s.co2, th.co2_valid, th.co2_high, th.co2_high * 2, `${th.co2_valid}~${th.co2_high}`) +
+    gauge('정지 중 SO2 ppm', s.so2_off && { ...s.so2_off, avg: Math.max(s.so2_off.med, s.so2_off.end) }, -5, th.so2_off_warn, th.so2_off_bad * 2, `0 부근 (${th.so2_off_warn} 미만)`);
   if (k === 'ph') return gauge('pH', s.ph, th.ph_out_min, th.ph_out_max, 14, `${th.ph_out_min}~${th.ph_out_max}`);
   if (k === 'pah') return gauge('PAH µg/L', s.pah, 0, th.pah_ref, th.pah_ref * 2, `${th.pah_ref} 이하`);
   return gauge('탁도 NTU', s.turb, 0, th.turb_ref, th.turb_ref * 2, `${th.turb_ref} 이하`);
@@ -115,7 +116,7 @@ function render() {
   const meta = SNAP.payload.meta || {};
   $('elCnt').innerHTML = `${cells.length} vessel-months <span class="muted" style="margin-left:8px;font-size:11px">` +
     `분석 기준일 ${esc(SNAP.date)}</span>`;
-  $('elLegend').innerHTML = '셀 클릭 → 월 상세 · 한 번씩 튄 값은 정상 처리 · 빈칸 = 자료 없음' +
+  $('elLegend').innerHTML = '이상 = 실제 문제 · 주의 = 곧 문제 될 수 있음 · 셀 클릭 → 상세 · 빈칸 = 자료 없음' +
     (meta.missing && meta.missing.length ? ` (${esc(meta.missing_month.slice(5))}월: ${esc(meta.missing.join('·'))})` : '');
   renderMatrix();
   if (selected) renderDetail(); else $('elDetail').style.display = 'none';
@@ -139,7 +140,7 @@ function renderMatrix() {
       const st = STYLE[c.grade] || STYLE['미가동'];
       const dim = !F.filter || F.filter === c.grade ? '' : 'opacity:.18;';
       const sel = selected && selected.code === code && selected.period === period ? 'outline:2px solid #2563eb;' : '';
-      const sub = PARTS.filter(([k]) => c[k] && ['이상', '검토필요'].includes(c[k].g)).map(([, n]) => n).join('·');
+      const sub = PARTS.filter(([k]) => c[k] && ['이상', '주의'].includes(c[k].g)).map(([, n]) => n).join('·');
       return `<td class="bl-cell" style="background:${st.bg};color:${st.fg};${dim}${sel}" ` +
         `onclick="egcsLogTab.select('${esc(code)}','${period}')" title="${esc(code)} ${period} ${esc(c.grade)}` +
         `${c.reasons.length ? ' — ' + esc(c.reasons.join(', ')) : ''}">` +
@@ -193,14 +194,14 @@ function renderDetail() {
     <button class="refresh-btn" onclick="egcsLogTab.close()">✕</button>
   </div>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;align-items:stretch">${cards}</div>
-  <div class="muted" style="font-size:11px;margin:6px 0 14px">초록 = 정상 범위 · 점 = 월 평균 · 진한 막대 = 대부분의 값` +
-    `${c.notes.length ? ` · 참고: ${esc(c.notes.join(' · '))}` : ''}</div>
+  <div class="muted" style="font-size:11px;margin:6px 0 14px">초록 = 정상 범위 · 점 = 월 평균 (정지 중 SO2는 월 중앙값·월말 값 중 큰 값) · 진한 막대 = 대부분의 값</div>
   <div style="max-width:720px;overflow-x:auto"><table style="width:100%;min-width:460px;table-layout:fixed;border-collapse:collapse">
     <tr><td style="width:52px"></td>${months.map(m => `<td style="text-align:center;white-space:nowrap;padding:2px 0;font-size:11px;color:#64748b">${+m}월</td>`).join('')}</tr>${strip}</table></div>
   <details style="margin-top:10px;font-size:12px"><summary style="cursor:pointer;color:#64748b">숫자로 보기</summary>
     <div style="overflow-x:auto;max-width:720px"><table class="cal-table" style="width:100%"><thead><tr>${
       ['항목', '평균', '대부분 범위', '초과 비율', '최장 연속', '최저 / 최대'].map((h, i) => `<th${i ? ' style="text-align:right"' : ''}>${h}</th>`).join('')
-    }</tr></thead><tbody>${rows}</tbody></table></div></details>`;
+    }</tr></thead><tbody>${rows}</tbody></table></div>${
+      c.notes.length ? `<div class="muted" style="margin-top:6px">참고: ${esc(c.notes.join(' · '))}</div>` : ''}</details>`;
 }
 
 function close() { selected = null; $('elDetail').style.display = 'none'; renderMatrix(); }
